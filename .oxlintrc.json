@@ -38,6 +38,7 @@
     "landmines/no-unsignaled-poll": "error",
     "landmines/strict-msw": "error",
     "oxc/no-accumulating-spread": "error",
+    "typescript/consistent-type-assertions": ["error", { "assertionStyle": "never" }],
     "typescript/no-explicit-any": "error",
     "typescript/no-unsafe-argument": "error",
     "typescript/no-unsafe-assignment": "error",
