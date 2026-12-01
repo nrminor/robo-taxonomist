@@ -109,7 +109,7 @@ it("removes the system-theme subscription when the demo unmounts", async () => {
   const view = await renderDemo();
   await view.unmount();
   await systemTheme("dark");
-  expect(document.documentElement.dataset.theme).toBe("light");
+  expect(document.documentElement.getAttribute("data-theme")).toBe("light");
 });
 
 it.each([
@@ -145,7 +145,9 @@ it.each([
     await expect.poll(() => frame.contentDocument?.body.textContent).toContain("Document theme");
 
     if (stored === "light" || stored === "dark") {
-      await expect.poll(() => frame.contentDocument?.documentElement.dataset.theme).toBe(stored);
+      await expect
+        .poll(() => frame.contentDocument?.documentElement.getAttribute("data-theme"))
+        .toBe(stored);
     }
 
     await expect

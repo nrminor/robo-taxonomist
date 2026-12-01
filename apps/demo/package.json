@@ -4,13 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "DEMO_MODEL=fixture next dev --hostname 127.0.0.1",
+    "css:types": "rm -rf .css-types && hcm 'src/**/*.module.css' --outDir .css-types --arbitraryExtensions --no-declarationMap --no-cache",
+    "dev": "pnpm run css:types && DEMO_MODEL=fixture next dev --hostname 127.0.0.1",
     "credentials:check": "varlock load --agent",
     "credentials:account": "varlock keychain set CLOUDFLARE_ACCOUNT_ID --project robo-taxonomist-demo --profile local --write-to .env.local",
     "credentials:token": "varlock keychain set CLOUDFLARE_API_TOKEN --project robo-taxonomist-demo --profile local --write-to .env.local",
-    "dev:live": "varlock run --inject vars -- next dev --hostname 127.0.0.1",
-    "build": "next build",
-    "typecheck": "next typegen && effect-tsgo tsrs@0.23.0-ts7.1.0-beta --noEmit --project tsconfig.json && effect-tsgo diagnostics --project tsconfig.json --strict --severity error,warning,message",
+    "dev:live": "pnpm run css:types && varlock run --inject vars -- next dev --hostname 127.0.0.1",
+    "build": "pnpm run css:types && next build",
+    "typecheck": "pnpm run css:types && next typegen && effect-tsgo tsrs@0.23.0-ts7.1.0-beta --noEmit --project tsconfig.json && effect-tsgo diagnostics --project tsconfig.json --strict --severity error,warning,message",
     "test": "vitest run --config vitest.config.ts",
     "check": "pnpm run typecheck && pnpm run test && pnpm run build"
   },
@@ -30,6 +31,7 @@
     "@types/react": "19.2.17",
     "@types/react-dom": "19.2.2",
     "@vitest/browser-playwright": "5.0.5",
+    "happy-css-modules": "5.0.2",
     "playwright": "1.64.1",
     "varlock": "1.23.0",
     "vitest-browser-react": "2.3.0"

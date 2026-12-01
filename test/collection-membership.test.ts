@@ -364,7 +364,14 @@ it.effect("snapshots one prepared target across batches but prepares it afresh o
       decide: ({ state, decisions }) => {
         seen.push(state);
         const question = firstClassificationQuestion(decisions);
-        expect(question.criteria.multipleTarget0).toContain("Target taxon node 0 ");
+
+        const ExpectedCriteria = Schema.Struct({
+          multipleTarget0: Schema.String.check(Schema.isPattern(/Target taxon node 0 /u)),
+        });
+
+        const matchesExpectedCriteria = Schema.is(ExpectedCriteria);
+
+        expect(question.criteria).toSatisfy(matchesExpectedCriteria);
         expect(
           Schema.decodeUnknownSync(namedTargetState)(state).nodes[0].record.scientificName,
         ).toBe(seen.length <= 2 ? "A" : "B");

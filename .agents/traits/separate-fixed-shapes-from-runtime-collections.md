@@ -1,17 +1,63 @@
 ---
 name: separate-fixed-shapes-from-runtime-collections
-subject: Data modeling in Effect TypeScript
+subject: Data modeling and representation boundaries in Effect TypeScript
 requirement: Model fields known at compile time with named TypeScript types or
-  Effect schemas. When keys or membership are determined at runtime, use Effect
-  collections such as HashMap for lookup, HashSet for membership, or arrays for
-  ordered entries. Use a fixed schema to validate each entry's shape, not to
-  turn the runtime keys into struct fields. Do not use Struct.assign or other
-  shape utilities to implement runtime collection operations. Do not use open
-  object records as collections, use Object or Record APIs to model data, or
-  manipulate prototypes. If a wire protocol or library interface requires keyed
-  data, convert at that adapter boundary; do not use the keyed representation
-  for lookups or membership checks in the domain model.
-purpose: Keep fixed fields and dynamic collection operations distinct so that
-  runtime keys do not erase the guarantees of TypeScript or Effect schemas.
+  Effect schemas, explicit constructors, and named-field access. Model
+  runtime-keyed lookup with HashMap and typed Option, Result, or Effect
+  handling; use HashSet for membership and arrays for ordered sequences. Use a
+  fixed schema for each entry's shape, not a struct with one field per runtime
+  key. Do not use objects as dictionaries, manipulate prototypes, or use
+  Struct.assign, Object APIs, Record APIs, or bracket property access to
+  implement runtime collection operations. Moving data between structures must
+  use explicit, type-checked constructors and accessors that preserve each
+  structure's meaning; do not disguise object-dictionary modeling with a
+  to/from-entries round trip. Where an external contract requires keyed objects,
+  isolate that representation behind a supported typed encoder/decoder or
+  adapter. If the interface cannot be satisfied without the prohibited
+  representation operations, surface that constraint and obtain an explicit
+  design decision rather than silently adding a generic object conversion.
+purpose: Keep fixed records, runtime lookup collections, and external
+  representations distinct so that keys and outcomes retain their meaning and
+  type guarantees.
 ---
-For a batch response, validate each answer with its own schema, store the answers in a `HashMap`, and compare the submitted and received IDs with `HashSet`s. Do not construct a struct schema with one field per submitted ID. If the provider interface requires keyed output, convert the validated entries only when returning to that interface.
+```ts
+// Before: runtime keys become object fields.
+const names = Object.fromEntries(entries);
+const name = names[id];
+
+// After: runtime keys stay in a lookup collection.
+const names = HashMap.fromIterable(entries);
+const name = HashMap.get(names, id);
+```
+
+```ts
+// Before: construction hides both lookup and missing values.
+const comparison = Struct.assign({}, {
+  left: names[leftId],
+  right: names[rightId],
+});
+
+// After: typed lookup, then explicit fixed-field construction.
+const requireName = (
+  names: HashMap.HashMap<string, TaxonName>,
+  id: string,
+) => {
+  const found = HashMap.get(names, id);
+  const missing = () => new MissingTaxon({ id });
+
+  return Effect.fromOption(found, missing);
+};
+
+const makeComparison = Effect.fnUntraced(function* (
+  names: HashMap.HashMap<string, TaxonName>,
+  leftId: string,
+  rightId: string,
+) {
+  const left = yield* requireName(names, leftId);
+  const right = yield* requireName(names, rightId);
+
+  return Comparison.make({ left, right });
+});
+```
+
+Here Comparison is a fixed Schema.Struct with left and right TaxonName fields; MissingTaxon is a schema-tagged error carrying the missing id. The caller accesses comparison.left and comparison.right by name. For batch responses, validate each answer, store answers by runtime ID in a HashMap, and compare IDs with HashSets. A boundary is not blanket permission for Object.fromEntries or Struct.assign.

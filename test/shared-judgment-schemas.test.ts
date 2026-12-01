@@ -57,15 +57,15 @@ it("preserves original nodes and records when constructing judgments", () => {
 });
 
 it("carries rank and relation documentation into nested judgment schemas", () => {
-  expect(
-    Schema.toJsonSchemaDocument(RankComparisonJudgment).definitions.TaxonomicRank,
-  ).toMatchObject({
-    description: "A level of taxonomic classification.",
+  expect(Schema.toJsonSchemaDocument(RankComparisonJudgment).definitions).toMatchObject({
+    TaxonomicRank: {
+      description: "A level of taxonomic classification.",
+    },
   });
-  expect(
-    Schema.toJsonSchemaDocument(TaxonSetRelationJudgment).definitions.SetRelation,
-  ).toMatchObject({
-    description: "A relationship between two taxon sets.",
+  expect(Schema.toJsonSchemaDocument(TaxonSetRelationJudgment).definitions).toMatchObject({
+    SetRelation: {
+      description: "A relationship between two taxon sets.",
+    },
   });
 });
 

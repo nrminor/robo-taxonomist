@@ -474,9 +474,16 @@ it.effect(
             "multipleRight1",
             "multipleRight2",
           ]);
-          expect(question.criteria.multipleRight0).toContain("Right taxon node 3 ");
-          expect(question.criteria.multipleRight1).toContain("Right taxon node 1 ");
-          expect(question.criteria.multipleRight2).toContain("Right taxon node 5 ");
+
+          const ExpectedCriteria = Schema.Struct({
+            multipleRight0: Schema.String.check(Schema.isPattern(/Right taxon node 3 /u)),
+            multipleRight1: Schema.String.check(Schema.isPattern(/Right taxon node 1 /u)),
+            multipleRight2: Schema.String.check(Schema.isPattern(/Right taxon node 5 /u)),
+          });
+
+          const matchesExpectedCriteria = Schema.is(ExpectedCriteria);
+
+          expect(question.criteria).toSatisfy(matchesExpectedCriteria);
 
           return Effect.succeed({
             answers: {
@@ -744,11 +751,18 @@ it.effect(
             "multipleRight0",
             "multipleRight1",
           ]);
-          expect(question.criteria.multipleLeft0).toContain("Left taxon node 3 ");
-          expect(question.criteria.multipleLeft1).toContain("Left taxon node 5 ");
-          expect(question.criteria.multipleLeft2).toContain("Left taxon node 2 ");
-          expect(question.criteria.multipleRight0).toContain("Right taxon node 7 ");
-          expect(question.criteria.multipleRight1).toContain("Right taxon node 3 ");
+
+          const ExpectedCriteria = Schema.Struct({
+            multipleLeft0: Schema.String.check(Schema.isPattern(/Left taxon node 3 /u)),
+            multipleLeft1: Schema.String.check(Schema.isPattern(/Left taxon node 5 /u)),
+            multipleLeft2: Schema.String.check(Schema.isPattern(/Left taxon node 2 /u)),
+            multipleRight0: Schema.String.check(Schema.isPattern(/Right taxon node 7 /u)),
+            multipleRight1: Schema.String.check(Schema.isPattern(/Right taxon node 3 /u)),
+          });
+
+          const matchesExpectedCriteria = Schema.is(ExpectedCriteria);
+
+          expect(question.criteria).toSatisfy(matchesExpectedCriteria);
 
           return Effect.succeed({
             answers: {
@@ -1204,8 +1218,15 @@ it.effect("asks overlap directly with one complete-expression classification", (
         calls++;
         expect(Record.keys(decisions)).toEqual(["relation"]);
         const question = relationQuestion(decisions);
-        expect(Predicate.isString(question.criteria.partialOverlap)).toBe(true);
-        expect(Predicate.isString(question.criteria.disjoint)).toBe(true);
+
+        const ExpectedCriteria = Schema.Struct({
+          partialOverlap: Schema.String,
+          disjoint: Schema.String,
+        });
+
+        const matchesExpectedCriteria = Schema.is(ExpectedCriteria);
+
+        expect(question.criteria).toSatisfy(matchesExpectedCriteria);
 
         return Effect.succeed({
           answers: {
@@ -1238,7 +1259,14 @@ it.effect("asks organism-set equivalence directly even for the same expression",
         calls++;
         expect(Record.keys(decisions)).toEqual(["relation"]);
         const question = relationQuestion(decisions);
-        expect(Predicate.isString(question.criteria.equal)).toBe(true);
+
+        const ExpectedCriteria = Schema.Struct({
+          equal: Schema.String,
+        });
+
+        const matchesExpectedCriteria = Schema.is(ExpectedCriteria);
+
+        expect(question.criteria).toSatisfy(matchesExpectedCriteria);
 
         return Effect.succeed({
           answers: {
@@ -1270,8 +1298,15 @@ it.effect("asks proper subset directly, including unequal organism sets", () => 
         calls++;
         expect(Record.keys(decisions)).toEqual(["relation"]);
         const question = relationQuestion(decisions);
-        expect(Predicate.isString(question.criteria.properSubset)).toBe(true);
-        expect(Predicate.isString(question.criteria.leftEmpty)).toBe(true);
+
+        const ExpectedCriteria = Schema.Struct({
+          properSubset: Schema.String,
+          leftEmpty: Schema.String,
+        });
+
+        const matchesExpectedCriteria = Schema.is(ExpectedCriteria);
+
+        expect(question.criteria).toSatisfy(matchesExpectedCriteria);
 
         return Effect.succeed({
           answers: {
@@ -1323,13 +1358,20 @@ it.effect(
           );
           expect(Record.keys(decisions)).toEqual(["relation"]);
           const question = relationQuestion(decisions);
-          expect(Predicate.isString(question.criteria.equal)).toBe(true);
-          expect(Predicate.isString(question.criteria.properSubset)).toBe(true);
-          expect(Predicate.isString(question.criteria.disjoint)).toBe(true);
-          expect(Predicate.isString(question.criteria.undetermined)).toBe(true);
-          expect(question.criteria.multipleLeft0).toContain("Left taxon node 1 ");
-          expect(question.criteria.multipleLeft1).toContain("Left taxon node 2 ");
-          expect(question.criteria.multipleRight0).toContain("Right taxon node 3 ");
+
+          const ExpectedCriteria = Schema.Struct({
+            equal: Schema.String,
+            properSubset: Schema.String,
+            disjoint: Schema.String,
+            undetermined: Schema.String,
+            multipleLeft0: Schema.String.check(Schema.isPattern(/Left taxon node 1 /u)),
+            multipleLeft1: Schema.String.check(Schema.isPattern(/Left taxon node 2 /u)),
+            multipleRight0: Schema.String.check(Schema.isPattern(/Right taxon node 3 /u)),
+          });
+
+          const matchesExpectedCriteria = Schema.is(ExpectedCriteria);
+
+          expect(question.criteria).toSatisfy(matchesExpectedCriteria);
 
           return Effect.succeed({
             answers: {

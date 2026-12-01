@@ -72,7 +72,7 @@ const readRows = <A, E>(
   fs: FileSystem.FileSystem,
   path: string,
   decode: (fields: readonly string[]) => Result.Result<A, Schema.SchemaError>,
-  add: (row: A, line: number) => E | undefined,
+  add: (row: A, line: number) => Result.Result<void, E>,
   columnLimit?: number,
 ) => {
   let line = 0;
@@ -101,21 +101,31 @@ const readRows = <A, E>(
           return yield* new Errors.InvalidTaxonSnapshot({ path, line, cause: row.failure });
         }
 
-        const issue = add(row.success, line);
+        const outcome = add(row.success, line);
 
-        if (issue !== undefined) return yield* Effect.fail(issue);
+        if (Result.isFailure(outcome)) return yield* Effect.fail(outcome.failure);
       }
     }),
   );
 };
 
-const checkParents = (nodes: ReadonlyMap<string, Node>) => {
+const checkParents = (
+  nodes: ReadonlyMap<string, Node>,
+): Result.Result<void, typeof Errors.NcbiDumpIssue.Type> => {
   const root = nodes.get(rootId);
   const issues = Errors.NcbiDumpIssue.cases;
 
-  if (root === undefined) return issues.InvalidRoot.make({});
+  if (root === undefined) {
+    const issue = issues.InvalidRoot.make({});
 
-  if (root.parent !== rootId) return issues.InvalidRoot.make({ parentId: root.parent });
+    return Result.fail(issue);
+  }
+
+  if (root.parent !== rootId) {
+    const issue = issues.InvalidRoot.make({ parentId: root.parent });
+
+    return Result.fail(issue);
+  }
 
   root.parentCheck = "verified";
 
@@ -125,12 +135,20 @@ const checkParents = (nodes: ReadonlyMap<string, Node>) => {
 
     // A verified path already terminates at the root. Only the active path is visiting.
     while (current.parentCheck !== "verified") {
-      if (current.parentCheck === "visiting") return issues.ParentCycle.make({ id: currentId });
+      if (current.parentCheck === "visiting") {
+        const issue = issues.ParentCycle.make({ id: currentId });
+
+        return Result.fail(issue);
+      }
 
       const parentId = current.parent;
       const parent = nodes.get(parentId);
 
-      if (parent === undefined) return issues.MissingTaxonParent.make({ id: currentId, parentId });
+      if (parent === undefined) {
+        const issue = issues.MissingTaxonParent.make({ id: currentId, parentId });
+
+        return Result.fail(issue);
+      }
 
       current.parentCheck = "visiting";
       currentId = parentId;
@@ -145,7 +163,7 @@ const checkParents = (nodes: ReadonlyMap<string, Node>) => {
     }
   }
 
-  return undefined;
+  return Result.void;
 };
 
 const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
@@ -175,10 +193,14 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
           line,
         });
 
-        return new Errors.InconsistentNcbiDump({ ...configured, reason });
+        const error = new Errors.InconsistentNcbiDump({ ...configured, reason });
+
+        return Result.fail(error);
       }
 
       nodes.set(id, { parent, rank });
+
+      return Result.void;
     },
     3,
   );
@@ -194,7 +216,9 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
         line,
       });
 
-      return new Errors.InconsistentNcbiDump({ ...configured, reason });
+      const error = new Errors.InconsistentNcbiDump({ ...configured, reason });
+
+      return Result.fail(error);
     }
 
     if (nameClass === "scientific name") {
@@ -206,7 +230,9 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
           line,
         });
 
-        return new Errors.InconsistentNcbiDump({ ...configured, reason });
+        const error = new Errors.InconsistentNcbiDump({ ...configured, reason });
+
+        return Result.fail(error);
       }
 
       node.scientificName = name;
@@ -217,7 +243,7 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
       nameClass !== "synonym" &&
       nameClass !== "genbank synonym"
     ) {
-      return;
+      return Result.void;
     }
 
     const match = { id, nameClass };
@@ -225,6 +251,8 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
 
     if (existing === undefined) names.set(name, [match]);
     else existing.push(match);
+
+    return Result.void;
   });
 
   const mergesPath = path.join(directory, "merged.dmp");
@@ -240,19 +268,27 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
         line,
       });
 
-      return new Errors.InconsistentNcbiDump({ ...configured, reason });
+      const error = new Errors.InconsistentNcbiDump({ ...configured, reason });
+
+      return Result.fail(error);
     }
 
     merges.set(id, target);
+
+    return Result.void;
   });
   yield* readRows(fs, path.join(directory, "delnodes.dmp"), decodeDeletion, ([id]) => {
     deletions.add(id);
+
+    return Result.void;
   });
 
-  const parentIssue = checkParents(nodes);
+  const parents = checkParents(nodes);
 
-  if (parentIssue !== undefined) {
-    return yield* new Errors.InconsistentNcbiDump({ ...configured, reason: parentIssue });
+  if (Result.isFailure(parents)) {
+    const error = new Errors.InconsistentNcbiDump({ ...configured, reason: parents.failure });
+
+    return yield* error;
   }
 
   for (const [id, targetId] of merges) {

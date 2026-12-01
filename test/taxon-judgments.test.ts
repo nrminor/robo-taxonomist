@@ -42,7 +42,16 @@ it.effect("supplies direct hints to identity comparisons without changing uncert
     DecisionModel.make({
       decide: ({ state, decisions }) => {
         expect(state).toBeNull();
-        expect(decisions.identity?.instructions).toContain("A contextual prior");
+
+        const ExpectedDecisions = Schema.Struct({
+          identity: Schema.Struct({
+            instructions: Schema.String.check(Schema.isPattern(/A contextual prior/u)),
+          }),
+        });
+
+        const matchesExpectedDecisions = Schema.is(ExpectedDecisions);
+
+        expect(decisions).toSatisfy(matchesExpectedDecisions);
 
         return Effect.succeed({
           answers: {

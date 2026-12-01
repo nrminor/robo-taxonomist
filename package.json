@@ -29,7 +29,7 @@
     "check:fast": "pnpm run lint && pnpm run typecheck",
     "fmt": "oxfmt .",
     "fmt:check": "oxfmt --check .",
-    "lint": "pnpm run build && effect-tsgo --tsrs-lint=0.23.0-ts7.1.0-beta oxlint --deny-warnings .",
+    "lint": "pnpm run build && pnpm --filter @robo-taxonomist/demo css:types && effect-tsgo --tsrs-lint=0.23.0-ts7.1.0-beta oxlint --deny-warnings .",
     "lint:lsp": "effect-tsgo --tsrs-lint=0.23.0-ts7.1.0-beta oxlint --lsp",
     "typecheck": "effect-tsgo tsrs@0.23.0-ts7.1.0-beta --noEmit --project tsconfig.json && effect-tsgo tsrs@0.23.0-ts7.1.0-beta --noEmit --project tsconfig.test.json && effect-tsgo diagnostics --project tsconfig.test.json --strict && pnpm --filter @robo-taxonomist/demo typecheck && pnpm --filter @robo-taxonomist/cli typecheck",
     "test": "pnpm run test:lint-rules && vitest run && pnpm --filter @robo-taxonomist/demo test && pnpm --filter @robo-taxonomist/cli test",
