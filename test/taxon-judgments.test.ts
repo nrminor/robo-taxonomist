@@ -36,6 +36,11 @@ import * as TestJson from "./Json.ts";
 
 const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
 
+const ClassificationQuestion = Schema.TaggedStruct("Classify", {
+  instructions: Schema.String,
+  criteria: Schema.optional(Schema.Unknown),
+});
+
 it.effect("supplies direct hints to identity comparisons without changing uncertainty", () => {
   const layer = Layer.effect(
     DecisionModel.DecisionModel,
@@ -150,12 +155,17 @@ it.effect.each(["left", "right"] as const)(
       DecisionModel.make({
         decide: ({ state, decisions }) => {
           expect(state).toBeNull();
-          expect(Record.keys(decisions)).toEqual(["identity"]);
-          const question = Record.get(decisions, "identity").pipe(Option.getOrThrow);
 
-          if (!Predicate.isTagged(question, "Classify"))
-            return Effect.die("Expected classification");
-          expect(Schema.decodeUnknownSync(Schema.String)(question.instructions)).toContain(
+          const { identity } = Schema.decodeUnknownSync(
+            Schema.Struct({ identity: Schema.Unknown }),
+            {
+              onExcessProperty: "error",
+            },
+          )(decisions);
+
+          const question = Schema.decodeUnknownSync(ClassificationQuestion)(identity);
+
+          expect(question.instructions).toContain(
             'Left taxon:\nScientific name: "Oak\\n\\\"A\\\""\nRight taxon:\nScientific name: "Beech\\\\B"',
           );
           expect(Schema.is(Schema.Struct({ same: Schema.String }))(question.criteria)).toBe(true);
@@ -197,12 +207,14 @@ it.effect("asks one identity question with quoted names and null state", () => {
       decide: ({ state, decisions }) => {
         calls++;
         expect(state).toBeNull();
-        expect(Record.keys(decisions)).toEqual(["identity"]);
 
-        const question = Record.get(decisions, "identity").pipe(Option.getOrThrow);
+        const { identity } = Schema.decodeUnknownSync(Schema.Struct({ identity: Schema.Unknown }), {
+          onExcessProperty: "error",
+        })(decisions);
 
-        if (!Predicate.isTagged(question, "Classify")) return Effect.die("Expected classification");
-        expect(Schema.decodeUnknownSync(Schema.String)(question.instructions)).toContain(
+        const question = Schema.decodeUnknownSync(ClassificationQuestion)(identity);
+
+        expect(question.instructions).toContain(
           'Left taxon:\nScientific name: "Oak\\n\\\"A\\\""\nRight taxon:\nScientific name: "Oak\\n\\\"A\\\""',
         );
 
@@ -1184,13 +1196,15 @@ it.effect("asks the direct containment question with original left = inner", () 
     DecisionModel.make({
       decide: ({ state, decisions }) => {
         expect(state).toBeNull();
-        expect(Record.keys(decisions)).toEqual(["containment"]);
 
-        const question = Record.get(decisions, "containment").pipe(Option.getOrThrow);
+        const { containment } = Schema.decodeUnknownSync(
+          Schema.Struct({ containment: Schema.Unknown }),
+          { onExcessProperty: "error" },
+        )(decisions);
 
-        if (!Predicate.isTagged(question, "Classify")) return Effect.die("Expected classification");
+        const question = Schema.decodeUnknownSync(ClassificationQuestion)(containment);
 
-        expect(Schema.decodeUnknownSync(Schema.String)(question.instructions)).toContain(
+        expect(question.instructions).toContain(
           'Left (inner) taxon:\nScientific name: "A"\nRight (outer) taxon:\nScientific name: "B"',
         );
         expect(
