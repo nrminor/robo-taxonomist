@@ -87,7 +87,16 @@ it("waits for an explicit retry after showing the initial rate limit and sends t
   await page.getByRole("button", { name: "Try again" }).click();
   const [url, init] = await retryRequest.started;
   expect(mockFetch).toHaveBeenCalledTimes(1);
-  const requestUrl = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+  let requestUrl: string;
+
+  if (typeof url === "string") {
+    requestUrl = url;
+  } else if (url instanceof URL) {
+    requestUrl = url.href;
+  } else {
+    requestUrl = url.url;
+  }
+
   expect(requestUrl).toContain("/api/classify");
   expect(init?.method).toBe("POST");
   expect(

@@ -853,12 +853,14 @@ it.effect("does not invent emptiness or inhabitation from nonliteral syntax", ()
 
         if (seen.length === 5) expect(Record.keys(question.criteria)).toEqual(baseRelationLabels);
 
+        const label = seen.length === 4 ? "properSubset" : "equal";
+
         return Effect.succeed({
           answers: {
             relation: Classify({
-              label: seen.length === 4 ? "properSubset" : "equal",
+              label,
               probabilities: Record.map(question.criteria, (_value, key) =>
-                key === (seen.length === 4 ? "properSubset" : "equal") ? 1 : 0,
+                key === label ? 1 : 0,
               ),
             }),
           },
@@ -1072,10 +1074,12 @@ it.effect.each(operations)(
 it.effect.each(operations)(
   "preserves attempted provider failure for %s",
   ([_relation, operation]) => {
+    const reason = new AiError.UnknownError({ description: "fixture unavailable" });
+
     const failure = AiError.make({
       module: "TestProvider",
       method: "decide",
-      reason: new AiError.UnknownError({ description: "fixture unavailable" }),
+      reason,
     });
 
     let calls = 0;

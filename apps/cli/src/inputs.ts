@@ -91,9 +91,17 @@ const readSources = (
         Stream.flatMap((path): Stream.Stream<SourceUnit, CliError.UserError> => {
           const location = role === "target" && path === "-" ? "stdin" : path;
 
-          const encoding =
-            format ??
-            (path.endsWith(".json") ? "json" : path.endsWith(".jsonl") ? "jsonl" : "text");
+          let encoding: InputEncoding;
+
+          if (format !== undefined) {
+            encoding = format;
+          } else if (path.endsWith(".json")) {
+            encoding = "json";
+          } else if (path.endsWith(".jsonl")) {
+            encoding = "jsonl";
+          } else {
+            encoding = "text";
+          }
 
           const text = (path === "-" ? stdio.stdin : fs.stream(path)).pipe(
             Stream.mapError(

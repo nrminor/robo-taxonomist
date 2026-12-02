@@ -201,11 +201,15 @@ it.effect(
           yield* Deferred.await(firstWindow);
 
           const answers = Record.map(payload.questions, (_question, questionId) => {
-            const choice = questionId.endsWith("t2")
-              ? "noMatch"
-              : questionId.endsWith("t3")
-                ? "undetermined"
-                : "withinTaxon";
+            let choice: "noMatch" | "undetermined" | "withinTaxon";
+
+            if (questionId.endsWith("t2")) {
+              choice = "noMatch";
+            } else if (questionId.endsWith("t3")) {
+              choice = "undetermined";
+            } else {
+              choice = "withinTaxon";
+            }
 
             return {
               type: "choice",

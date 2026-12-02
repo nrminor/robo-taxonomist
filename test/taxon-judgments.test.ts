@@ -198,6 +198,7 @@ it.effect("asks one identity question with quoted names and null state", () => {
         calls++;
         expect(state).toBeNull();
         expect(Record.keys(decisions)).toEqual(["identity"]);
+
         const question = Record.get(decisions, "identity").pipe(Option.getOrThrow);
 
         if (!Predicate.isTagged(question, "Classify")) return Effect.die("Expected classification");
@@ -854,10 +855,12 @@ it.effect(
 );
 
 it.effect.each(modelOperations)("preserves provider failure for %s", ([_key, operation]) => {
+  const reason = new AiError.UnknownError({ description: "fixture failure" });
+
   const failure = AiError.make({
     module: "TestProvider",
     method: "decide",
-    reason: new AiError.UnknownError({ description: "fixture failure" }),
+    reason,
   });
 
   let calls = 0;
@@ -1181,6 +1184,7 @@ it.effect("asks the direct containment question with original left = inner", () 
       decide: ({ state, decisions }) => {
         expect(state).toBeNull();
         expect(Record.keys(decisions)).toEqual(["containment"]);
+
         const question = Record.get(decisions, "containment").pipe(Option.getOrThrow);
 
         if (!Predicate.isTagged(question, "Classify")) return Effect.die("Expected classification");

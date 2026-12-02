@@ -242,15 +242,15 @@ it.effect("excludes split support from abundance while retaining an accepted rel
         const first = batch++ === 0;
 
         return Effect.succeed({
-          answers: Record.map(decisions, (_, key) =>
-            Classify(
-              first && key === "r0t0"
-                ? { label: "sameTaxon", probabilities: split, confidence: 0.7 }
-                : first && key === "r0t1"
-                  ? { label: "withinTaxon", probabilities: strong, confidence: 0.8 }
-                  : { label: "noMatch", probabilities: negative },
-            ),
-          ),
+          answers: Record.map(decisions, (_, key) => {
+            if (first && key === "r0t0") {
+              return Classify({ label: "sameTaxon", probabilities: split, confidence: 0.7 });
+            } else if (first && key === "r0t1") {
+              return Classify({ label: "withinTaxon", probabilities: strong, confidence: 0.8 });
+            } else {
+              return Classify({ label: "noMatch", probabilities: negative });
+            }
+          }),
           usage: { inputTokens: undefined, outputTokens: undefined },
         });
       },

@@ -52,18 +52,17 @@ export const RecordMatches = ({ findings }: { readonly findings: Display.PanelFi
       >
         <ul className={styles.recordList}>
           {findings.records.map(({ record, acceptedTargets, matches }) => {
-            const result =
-              acceptedTargets.size > 0
-                ? {
-                    label: "Classified",
-                    style: { color: "var(--color-matched)" },
-                  }
-                : matches.some((match) => TaxonMatchJudgment.guards.Undetermined(match.judgment))
-                  ? {
-                      label: "Unresolved",
-                      style: { color: "var(--color-uncertain)" },
-                    }
-                  : { label: "No matches", style: { color: "var(--color-unmatched)" } };
+            let result;
+
+            if (acceptedTargets.size > 0) {
+              result = { label: "Classified", style: { color: "var(--color-matched)" } };
+            } else if (
+              matches.some((match) => TaxonMatchJudgment.guards.Undetermined(match.judgment))
+            ) {
+              result = { label: "Unresolved", style: { color: "var(--color-uncertain)" } };
+            } else {
+              result = { label: "No matches", style: { color: "var(--color-unmatched)" } };
+            }
 
             const active = record.id === selectedId;
             const share = Display.formatSampleShare(record.abundance);

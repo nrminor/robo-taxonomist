@@ -79,12 +79,15 @@ function isErrorConstruction(
 
   const owner = unwrapNode(callee.object);
 
-  const ownerName =
-    owner.type === "Identifier"
-      ? owner.name
-      : owner.type === "MemberExpression" && owner.property.type === "Identifier"
-        ? owner.property.name
-        : null;
+  let ownerName: string | null;
+
+  if (owner.type === "Identifier") {
+    ownerName = owner.name;
+  } else if (owner.type === "MemberExpression" && owner.property.type === "Identifier") {
+    ownerName = owner.property.name;
+  } else {
+    ownerName = null;
+  }
 
   if (ownerName === null || !/^[A-Z]/u.test(ownerName)) return false;
 

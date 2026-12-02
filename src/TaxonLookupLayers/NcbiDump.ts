@@ -310,7 +310,15 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
   }
 
   for (const id of deletions) {
-    const existing = nodes.has(id) ? "current" : merges.has(id) ? "merged" : undefined;
+    let existing: "current" | "merged" | undefined;
+
+    if (nodes.has(id)) {
+      existing = "current";
+    } else if (merges.has(id)) {
+      existing = "merged";
+    } else {
+      existing = undefined;
+    }
 
     if (existing !== undefined) {
       const reason = Errors.NcbiDumpIssue.cases.ConflictingTaxonStatus.make({

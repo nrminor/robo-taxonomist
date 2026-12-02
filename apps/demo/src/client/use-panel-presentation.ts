@@ -243,11 +243,15 @@ const presentPublication = (state: Publication) => {
   const pending = isPending(state.phase);
   const visible = pending && !Phase.guards.WaitingSilently(state.phase);
 
-  const failure = Phase.guards.Failed(state.phase)
-    ? state.phase.error
-    : pending && Intent.guards.Retry(state.intent)
-      ? state.intent.error
-      : undefined;
+  let failure: RequestFailure | undefined;
+
+  if (Phase.guards.Failed(state.phase)) {
+    failure = state.phase.error;
+  } else if (pending && Intent.guards.Retry(state.intent)) {
+    failure = state.intent.error;
+  } else {
+    failure = undefined;
+  }
 
   return {
     initialActive: Intent.guards.Initial(state.intent),

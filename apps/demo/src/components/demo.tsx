@@ -156,7 +156,17 @@ export const Demo = () => {
     onSome: ({ display }) => `Still showing ${display.findings.panel.name}.`,
   });
 
-  const progress = `${retrying ? "Retrying" : request.refresh ? "Reclassifying with" : "Updating to"} ${requestedName}. ${retained}${request.hints !== undefined && request.hints.length > 0 ? " Using supplied taxonomic hints for this request." : ""}`;
+  let progressAction: string;
+
+  if (retrying) {
+    progressAction = "Retrying";
+  } else if (request.refresh) {
+    progressAction = "Reclassifying with";
+  } else {
+    progressAction = "Updating to";
+  }
+
+  const progress = `${progressAction} ${requestedName}. ${retained}${request.hints !== undefined && request.hints.length > 0 ? " Using supplied taxonomic hints for this request." : ""}`;
 
   const feedback = visible ? (
     <CommittedFeedback token={token} onCommit={feedbackCommitted}>

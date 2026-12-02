@@ -59,13 +59,17 @@ const expectPosts = async (
   expect(fetch).toHaveBeenCalledTimes(bodies.length);
 
   for (const [index, [input, init]] of fetch.mock.calls.entries()) {
-    const request = new Request(
-      new URL(
-        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
-        "http://localhost",
-      ),
-      init,
-    );
+    let inputUrl: string;
+
+    if (typeof input === "string") {
+      inputUrl = input;
+    } else if (input instanceof URL) {
+      inputUrl = input.href;
+    } else {
+      inputUrl = input.url;
+    }
+
+    const request = new Request(new URL(inputUrl, "http://localhost"), init);
 
     expect(new URL(request.url).pathname).toBe("/api/classify");
     expect(request.method).toBe("POST");

@@ -605,11 +605,13 @@ it.effect("reconstructs partitions in input order after batches finish in revers
             question.instructions,
           ).pipe(Effect.orDie);
 
-          const index = instructions.endsWith('Scientific name: "F"')
-            ? 2
-            : instructions.endsWith('Scientific name: "C"')
-              ? 1
-              : 0;
+          let index = 0;
+
+          if (instructions.endsWith('Scientific name: "F"')) {
+            index = 2;
+          } else if (instructions.endsWith('Scientific name: "C"')) {
+            index = 1;
+          }
 
           const names = Array.get([["A", "B", "A"], ["C", "D", "E"], ["F"]], index).pipe(
             Option.getOrThrow,
@@ -795,10 +797,16 @@ it.effect.each(quantifiers)(
     const layer = Layer.effect(
       DecisionModel.DecisionModel,
       DecisionModel.make({
-        decide: () =>
-          Effect.succeed(
-            response([calls++ === 0 ? "undetermined" : quantifier === "all" ? "member" : "mixed"]),
-          ),
+        decide: () => {
+          const firstCall = calls++ === 0;
+          let label = "undetermined";
+
+          if (!firstCall) {
+            label = quantifier === "all" ? "member" : "mixed";
+          }
+
+          return Effect.succeed(response([label]));
+        },
       }),
     );
 
@@ -955,10 +963,12 @@ for (const [kind, operation] of operations) {
     `fails ${kind} current batch beside a decisive answer: %s`,
     (mode) =>
       Effect.gen(function* () {
+        const reason = new AiError.UnknownError({ description: "unavailable" });
+
         const failure = AiError.make({
           module: "TestProvider",
           method: "decide",
-          reason: new AiError.UnknownError({ description: "unavailable" }),
+          reason,
         });
 
         const firstAnswered = yield* Deferred.make<void>();
@@ -1370,25 +1380,25 @@ it.effect.each(quantifiers)(
         decide: () => {
           calls++;
 
-          return Effect.succeed(
-            calls === 1
-              ? {
-                  answers: {
-                    record0: Classify({
-                      label: "multipleTarget0",
-                      probabilities: {
-                        member: 0.4,
-                        notMember: 0,
-                        mixed: 0,
-                        undetermined: 0,
-                        multipleTarget0: 0.6,
-                      },
-                    }),
+          if (calls === 1) {
+            return Effect.succeed({
+              answers: {
+                record0: Classify({
+                  label: "multipleTarget0",
+                  probabilities: {
+                    member: 0.4,
+                    notMember: 0,
+                    mixed: 0,
+                    undetermined: 0,
+                    multipleTarget0: 0.6,
                   },
-                  usage: { inputTokens: undefined, outputTokens: undefined },
-                }
-              : response([quantifier === "all" ? "mixed" : "member"]),
-          );
+                }),
+              },
+              usage: { inputTokens: undefined, outputTokens: undefined },
+            });
+          } else {
+            return Effect.succeed(response([quantifier === "all" ? "mixed" : "member"]));
+          }
         },
       }),
     );
@@ -1496,10 +1506,12 @@ it.effect("interrupts sibling batches on a window failure and launches no later 
   Effect.gen(function* () {
     const bothStarted = yield* Deferred.make<void>();
 
+    const reason = new AiError.UnknownError({ description: "failed window" });
+
     const failure = AiError.make({
       module: "TestProvider",
       method: "decide",
-      reason: new AiError.UnknownError({ description: "failed window" }),
+      reason,
     });
 
     let calls = 0;
@@ -1953,10 +1965,12 @@ it.effect.each(["failure", "interrupt"] as const)(
       const aSecond = TaxonomicRecord.make({ scientificName: TaxonName.make("A second") });
       const bRecord = TaxonomicRecord.make({ scientificName: TaxonName.make("B only") });
 
+      const reason = new AiError.UnknownError({ description: "A failed after progress" });
+
       const failure = AiError.make({
         module: "TestProvider",
         method: "decide",
-        reason: new AiError.UnknownError({ description: "A failed after progress" }),
+        reason,
       });
 
       let aFinalized = 0;
@@ -2097,10 +2111,12 @@ it.effect.each(["failure", "interrupt"] as const)(
       const first = TaxonomicRecord.make({ scientificName: TaxonName.make("first record") });
       const second = TaxonomicRecord.make({ scientificName: TaxonName.make("second record") });
 
+      const reason = new AiError.UnknownError({ description: "middle failed" });
+
       const failure = AiError.make({
         module: "TestProvider",
         method: "decide",
-        reason: new AiError.UnknownError({ description: "middle failed" }),
+        reason,
       });
 
       const seen: string[] = [];

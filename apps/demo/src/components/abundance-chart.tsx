@@ -202,12 +202,15 @@ const describeRow = (row: PresentedRow, selectedId: string | undefined, maximum:
   const judgment = result?.label ?? "Unavailable";
   const summary = `${Display.formatPercent(target.abundance / 100)} of sample · ${target.contributors.length} matching record${target.contributors.length === 1 ? "" : "s"}`;
 
-  const membership =
-    selectedId === undefined
-      ? ""
-      : contributes
-        ? " · selected record is included"
-        : " · selected record is not included";
+  let membership: string;
+
+  if (selectedId === undefined) {
+    membership = "";
+  } else if (contributes) {
+    membership = " · selected record is included";
+  } else {
+    membership = " · selected record is not included";
+  }
 
   const decision =
     selectedId === undefined
