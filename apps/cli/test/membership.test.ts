@@ -790,6 +790,7 @@ it.effect(
 
       const expectedText = yield* TestJson.encode(expectedRow);
       expect(result.stdout).toEqual([expectedText]);
+      expect(result.stdout).toEqual(['{"record":"A17","judgment":{"_tag":"Member"}}']);
       const stderr = yield* TestJson.encode(result.stderr);
       expect(stderr).toContain("unusable answer");
     }),
@@ -831,21 +832,24 @@ it.effect.each([
   {
     command: "all",
     choices: ["undetermined", "mixed"],
+    expectedTag: "No",
     native: Documents.QuantifierJudgment.cases.No.make({ quantifier: "all" }),
   },
   {
     command: "any",
     choices: ["undetermined", "member"],
+    expectedTag: "Yes",
     native: Documents.QuantifierJudgment.cases.Yes.make({ quantifier: "any" }),
   },
   {
     command: "none",
     choices: ["undetermined", "member"],
+    expectedTag: "No",
     native: Documents.QuantifierJudgment.cases.No.make({ quantifier: "none" }),
   },
 ])(
   "retains native decisive-answer ordering after uncertainty: $command",
-  ({ command, choices, native }) =>
+  ({ command, choices, native, expectedTag }) =>
     Effect.gen(function* () {
       const result = yield* invoke(
         [
@@ -870,6 +874,9 @@ it.effect.each([
       expect(Result.isSuccess(result.outcome)).toBe(true);
       const nativeText = yield* TestJson.encode(native);
       expect(result.stdout).toEqual([nativeText]);
+      const wire = yield* TestJson.decode(Array.head(result.stdout).pipe(Option.getOrThrow));
+      expect(wire).toHaveProperty("_tag", expectedTag);
+      expect(wire).toHaveProperty("quantifier", command);
       expect(result.requests).toHaveLength(2);
     }),
 );
@@ -971,6 +978,7 @@ it.effect("handles the empty target through the native primitive without a provi
 
     const expectedText = yield* TestJson.encode(expectedRow);
     expect(result.stdout).toEqual([expectedText]);
+    expect(result.stdout).toEqual(['{"record":"A17","judgment":{"_tag":"NotMember"}}']);
     expect(result.requests).toEqual([]);
   }),
 );

@@ -644,6 +644,18 @@ it.effect("encodes ID-only clarification targets without extra metadata in JSON"
 
     const expectedText = yield* TestJson.encode(expectedJudgment);
     expect(json.stdout).toEqual([expectedText]);
+    const wire = yield* TestJson.decode(Array.head(json.stdout).pipe(Option.getOrThrow));
+    expect(wire).toHaveProperty("_tag", "MultipleTaxaInSet");
+    expect(wire).toHaveProperty("relation", "overlap");
+    expect(wire).toHaveProperty("side", "right");
+    expect(wire).toHaveProperty("taxon._tag", "Taxon");
+    expect(wire).toHaveProperty("taxon.record.taxonId", {
+      taxonomy: "ncbi",
+      id: "123",
+      release: "2026",
+    });
+    expect(wire).not.toHaveProperty("taxon.record.metadata");
+    expect(wire).not.toHaveProperty("taxon.record.taxonId.curator");
     const request = Array.head(json.requests).pipe(Option.getOrThrow);
     expect(request.state).toMatchObject({ left: 0, right: 1 });
     expect(request.state).toHaveProperty("nodes.length", 2);

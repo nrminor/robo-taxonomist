@@ -309,6 +309,8 @@ it.effect("preserves repeated target occurrences and exact names in one flat uni
     expect(decoded).toHaveProperty("operands.0._tag", "Taxon");
     expect(decoded).toHaveProperty("operands.1._tag", "Taxon");
     expect(decoded).toHaveProperty("operands.2._tag", "Taxon");
+    expect(decoded).toHaveProperty("operands.0.record.scientificName", " Quercus ");
+    expect(decoded).toHaveProperty("operands.2.record.scientificName", " Quercus ");
   }),
 );
 
