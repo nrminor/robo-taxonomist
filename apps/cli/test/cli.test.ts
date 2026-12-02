@@ -271,6 +271,8 @@ it.effect("constructs a symbolic taxon set without model configuration", () =>
 
     const decoded = yield* TestJson.decode(result.stdout);
     expect(decoded).toEqual(expectedTaxon);
+    expect(decoded).toHaveProperty("_tag", "Taxon");
+    expect(decoded).toHaveProperty("record.scientificName", "Quercus");
   }),
 );
 
@@ -303,6 +305,10 @@ it.effect("preserves repeated target occurrences and exact names in one flat uni
 
     const decoded = yield* TestJson.decode(result.stdout);
     expect(decoded).toEqual(expected);
+    expect(decoded).toHaveProperty("_tag", "Union");
+    expect(decoded).toHaveProperty("operands.0._tag", "Taxon");
+    expect(decoded).toHaveProperty("operands.1._tag", "Taxon");
+    expect(decoded).toHaveProperty("operands.2._tag", "Taxon");
   }),
 );
 
@@ -620,6 +626,9 @@ it.effect("constructs a directed difference from explicit left and right targets
 
     const decoded = yield* TestJson.decode(result.stdout);
     expect(decoded).toEqual(expectedDifference);
+    expect(decoded).toHaveProperty("_tag", "Difference");
+    expect(decoded).toHaveProperty("left._tag", "Taxon");
+    expect(decoded).toHaveProperty("right._tag", "Taxon");
   }),
 );
 
@@ -676,6 +685,9 @@ it.effect("intersects sets while retaining their native binary structure", () =>
 
     const decoded = yield* TestJson.decode(result.stdout);
     expect(decoded).toEqual(expectedIntersection);
+    expect(decoded).toHaveProperty("_tag", "Intersection");
+    expect(decoded).toHaveProperty("operands.0._tag", "Taxon");
+    expect(decoded).toHaveProperty("operands.1._tag", "Taxon");
   }),
 );
 

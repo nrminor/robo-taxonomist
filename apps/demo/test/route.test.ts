@@ -79,6 +79,8 @@ it.effect("treats invalid server catalog input as a safe internal failure", () =
     const wire = yield* Effect.promise(() => response.text());
     expect(wire).not.toContain("SECRET");
     const document = yield* TestJson.decode(wire);
+    expect(document).toHaveProperty("_tag", "InternalFailure");
+    expect(document).not.toHaveProperty("cause");
 
     const failure = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(ClassificationFailure))(
       document,
@@ -306,6 +308,8 @@ it.effect("rejects nonboolean refresh values with a safe 400 before any inferenc
       const wire = yield* Effect.promise(() => response.text());
       expect(wire).not.toContain("SECRET");
       const document = yield* TestJson.decode(wire);
+      expect(document).toHaveProperty("_tag", "InvalidPanel");
+      expect(document).not.toHaveProperty("cause");
 
       const failure = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(ClassificationFailure))(
         document,
@@ -656,6 +660,8 @@ it("classifies the initial Broad groups panel through the POST wire contract", a
   expect(response.headers.get("Cache-Control")).toBe("no-store");
 
   const wire = TestJson.decodeSync(await response.text());
+  expect(wire).toHaveProperty("panelId", "broad");
+  expect(wire).not.toHaveProperty("_tag");
   const reply = Schema.decodeUnknownSync(Schema.toCodecJson(PanelResponse))(wire);
   expect(reply.panelId).toBe("broad");
   expect(reply.rows).toHaveLength(24);

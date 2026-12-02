@@ -393,6 +393,14 @@ it.effect.each([
           usage: [{ inputTokens: 7, outputTokens: 3 }],
         },
       ]);
+      const raw = yield* TestJson.decode(Array.head(json.stdout).pipe(Option.getOrThrow));
+      expect(raw).toHaveProperty("panel._tag", "Taxon");
+      expect(raw).toHaveProperty("records.0.taxa.0.taxon._tag", "Taxon");
+      expect(raw).toHaveProperty("records.0.taxa.0.judgment._tag", judgment);
+
+      if (support === undefined) {
+        expect(raw).not.toHaveProperty("records.0.taxa.0.judgment.support");
+      }
     }),
 );
 
@@ -473,6 +481,11 @@ it.effect(
       });
 
       expect(result.panel).toEqual(expectedPanel);
+      expect(wire).toHaveProperty("panel._tag", "Union");
+      expect(wire).toHaveProperty("panel.operands.0._tag", "Taxon");
+      expect(wire).toHaveProperty("panel.operands.2._tag", "Taxon");
+      expect(wire).toHaveProperty("records.0.taxa.0.judgment._tag", "WithinTaxon");
+      expect(wire).toHaveProperty("records.0.taxa.2.judgment._tag", "NotMatched");
       expect(result.records).toHaveLength(2);
       const first = Array.get(result.records, 0).pipe(Option.getOrThrow);
       const second = Array.get(result.records, 1).pipe(Option.getOrThrow);
@@ -543,6 +556,9 @@ it.effect("keeps record and target identifier metadata and symbolic panel topolo
     const match = Array.head(row.taxa).pipe(Option.getOrThrow);
     const payload = Array.head(result.payloads).pipe(Option.getOrThrow);
     expect(decoded.panel).toEqual(panel);
+    expect(wire).toHaveProperty("panel._tag", "Difference");
+    expect(wire).toHaveProperty("panel.left._tag", "Taxon");
+    expect(wire).toHaveProperty("panel.right._tag", "Taxon");
     expect(row.record).toEqual(record);
     expect(match.record).toEqual(record);
     expect(match.taxon.record).toEqual(target);
@@ -632,6 +648,7 @@ it.effect("retains all records with empty outcomes when the panel offers no taxa
         usage: [],
       },
     ]);
+    expect(wire[0]).toHaveProperty("panel._tag", "Empty");
     expect(result.requests).toBe(0);
   }),
 );

@@ -323,6 +323,10 @@ it.effect("retains a quantifier clarification node in JSON after scanning the co
 
     const expectedText = yield* TestJson.encode(expected);
     expect(result.stdout).toEqual([expectedText]);
+    const wire = yield* TestJson.decode(Array.head(result.stdout).pipe(Option.getOrThrow));
+    expect(wire).toHaveProperty("_tag", "MultipleTaxaInTarget");
+    expect(wire).toHaveProperty("target._tag", "Taxon");
+    expect(wire).toHaveProperty("quantifier", "all");
     expect(result.requests).toHaveLength(2);
   }),
 );
@@ -387,6 +391,13 @@ it.effect("preserves all five native buckets, duplicate records and within-bucke
       { record: "unknown", judgment: Documents.MembershipJudgment.cases.Undetermined.make({}) },
       { record: "review", judgment: expectedClarification },
     ]);
+    expect(wire[0]).toHaveProperty("judgment._tag", "Member");
+    expect(wire[1]).toHaveProperty("judgment._tag", "Member");
+    expect(wire[2]).toHaveProperty("judgment._tag", "NotMember");
+    expect(wire[3]).toHaveProperty("judgment._tag", "MixedMembership");
+    expect(wire[4]).toHaveProperty("judgment._tag", "Undetermined");
+    expect(wire[5]).toHaveProperty("judgment._tag", "MultipleTaxaInTarget");
+    expect(wire[5]).toHaveProperty("judgment.target._tag", "Taxon");
     expect(result.requests).toHaveLength(1);
   }),
 );
@@ -508,10 +519,22 @@ it.effect.each([
 );
 
 it.effect.each([
-  { command: "all", native: Documents.QuantifierJudgment.cases.Yes.make({ quantifier: "all" }) },
-  { command: "any", native: Documents.QuantifierJudgment.cases.No.make({ quantifier: "any" }) },
-  { command: "none", native: Documents.QuantifierJudgment.cases.Yes.make({ quantifier: "none" }) },
-])("retains native vacuous behavior on empty record inputs: $command", ({ command, native }) =>
+  {
+    command: "all",
+    tag: "Yes",
+    native: Documents.QuantifierJudgment.cases.Yes.make({ quantifier: "all" }),
+  },
+  {
+    command: "any",
+    tag: "No",
+    native: Documents.QuantifierJudgment.cases.No.make({ quantifier: "any" }),
+  },
+  {
+    command: "none",
+    tag: "Yes",
+    native: Documents.QuantifierJudgment.cases.Yes.make({ quantifier: "none" }),
+  },
+])("retains native vacuous behavior on empty record inputs: $command", ({ command, native, tag }) =>
   Effect.gen(function* () {
     const result = yield* invoke([
       "mem",
@@ -527,6 +550,9 @@ it.effect.each([
     expect(Result.isSuccess(result.outcome)).toBe(true);
     const nativeText = yield* TestJson.encode(native);
     expect(result.stdout).toEqual([nativeText]);
+    const wire = yield* TestJson.decode(Array.head(result.stdout).pipe(Option.getOrThrow));
+    expect(wire).toHaveProperty("_tag", tag);
+    expect(wire).toHaveProperty("quantifier", command);
     expect(result.requests).toEqual([]);
   }),
 );

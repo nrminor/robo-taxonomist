@@ -407,9 +407,10 @@ it("classifies through the live HTTP contract in serial bounded batches and shar
     const response = await handlers.classifyHttp(requestPanel());
     expect(response.status).toBe(200);
 
-    const reply = Schema.decodeUnknownSync(Schema.toCodecJson(PanelResponse))(
-      await response.json(),
-    );
+    const document: unknown = await response.json();
+    expect(document).toHaveProperty("panelId", "broad");
+    expect(document).not.toHaveProperty("_tag");
+    const reply = Schema.decodeUnknownSync(Schema.toCodecJson(PanelResponse))(document);
 
     expect(reply.rows).toHaveLength(24);
 
@@ -525,9 +526,11 @@ it.each([
       expect(wire).not.toContain("SECRET");
       expect(wire).not.toContain(token);
 
-      const failure = Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(
-        TestJson.decodeSync(wire),
-      );
+      const document = TestJson.decodeSync(wire);
+      expect(document).toHaveProperty("_tag", "ModelFailure");
+      expect(document).toHaveProperty("retryable", retryable);
+      expect(document).not.toHaveProperty("reason.description");
+      const failure = Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(document);
 
       const expected = ClassificationFailure.cases.ModelFailure.make({
         reason,
@@ -558,11 +561,12 @@ it("preserves a Clef Retry-After delay in the safe response without retrying", a
     expect(response.status).toBe(503);
     const wire = await response.text();
     expect(wire).not.toContain("SECRET");
-    expect(
-      Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(
-        TestJson.decodeSync(wire),
-      ),
-    ).toEqual(
+    const document = TestJson.decodeSync(wire);
+    expect(document).toHaveProperty("_tag", "ModelFailure");
+    expect(document).toHaveProperty("reason._tag", "RateLimitError");
+    expect(document).toHaveProperty("reason.retryAfterMs", 17000);
+    expect(document).toHaveProperty("retryable", true);
+    expect(Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(document)).toEqual(
       ClassificationFailure.cases.ModelFailure.make({
         reason: PublicModelReason.cases.RateLimitError.make({ retryAfterMs: 17000 }),
         retryable: true,
@@ -614,9 +618,15 @@ it.each([
     const wire = await response.text();
     expect(wire).not.toContain("SECRET");
 
-    const failure = Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(
-      TestJson.decodeSync(wire),
-    );
+    const document = TestJson.decodeSync(wire);
+    expect(document).toHaveProperty("_tag", "ModelFailure");
+    expect(document).toHaveProperty("reason._tag", "RateLimitError");
+    expect(document).toHaveProperty("retryable", true);
+
+    if (retryAfterMs === undefined) expect(document).not.toHaveProperty("reason.retryAfterMs");
+    else expect(document).toHaveProperty("reason.retryAfterMs", retryAfterMs);
+
+    const failure = Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(document);
 
     expect(failure).toEqual(
       ClassificationFailure.cases.ModelFailure.make({
@@ -648,9 +658,12 @@ it("sanitizes transport failures without retrying", async () => {
     expect(wire).not.toContain(token);
     expect(wire).not.toContain("SECRET");
 
-    const failure = Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(
-      TestJson.decodeSync(wire),
-    );
+    const document = TestJson.decodeSync(wire);
+    expect(document).toHaveProperty("_tag", "ModelFailure");
+    expect(document).toHaveProperty("reason._tag", "NetworkError");
+    expect(document).toHaveProperty("retryable", true);
+    expect(document).not.toHaveProperty("reason.description");
+    const failure = Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(document);
 
     const expected = ClassificationFailure.cases.ModelFailure.make({
       reason: PublicModelReason.cases.NetworkError.make({}),
@@ -749,9 +762,12 @@ it.each(["invalid JSON", "missing answers", "unexpected answer"] as const)(
       const response = await makeHandlers(runtime).classifyHttp(requestPanel());
       expect(response.status).toBe(503);
 
-      const failure = Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(
-        await response.json(),
-      );
+      const document: unknown = await response.json();
+      expect(document).toHaveProperty("_tag", "ModelFailure");
+      expect(document).toHaveProperty("reason._tag", "InvalidOutputError");
+      expect(document).toHaveProperty("retryable", true);
+      expect(document).not.toHaveProperty("reason.description");
+      const failure = Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(document);
 
       const expected = ClassificationFailure.cases.ModelFailure.make({
         reason: PublicModelReason.cases.InvalidOutputError.make({}),
