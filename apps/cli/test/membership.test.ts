@@ -1,10 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { TypeSafeSchema } from "@effect/ai-typesafe";
 import {
   Array,
   ConfigProvider,
   Effect,
   FileSystem,
+  HashMap,
   Layer,
   Match,
   Option,
@@ -60,10 +62,11 @@ const invoke = (
 
           requests.push(payload);
 
-          const answers = Record.fromEntries(
-            choices.map((choice, index) => [
-              `record${index}`,
-              {
+          const answersById = Array.reduce(
+            choices,
+            HashMap.empty<string, typeof TypeSafeSchema.ChoiceAnswer.Type>(),
+            (answers, choice, index) => {
+              const answer: typeof TypeSafeSchema.ChoiceAnswer.Type = {
                 type: "choice",
                 choice,
                 confidence: 1,
@@ -75,9 +78,17 @@ const invoke = (
                   multipleTarget0: 0,
                   [choice]: 1,
                 },
-              },
-            ]),
+              };
+
+              return HashMap.set(answers, `record${index}`, answer);
+            },
           );
+
+          const answers: { [questionId: string]: typeof TypeSafeSchema.ChoiceAnswer.Type } = {};
+
+          HashMap.forEach(answersById, (answer, questionId) => {
+            answers[questionId] = answer;
+          });
 
           const body = yield* TestJson.encode({ model: "fixture-model", answers });
 
