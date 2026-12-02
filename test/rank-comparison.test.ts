@@ -15,8 +15,6 @@ import {
 
 const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
 
-const rankCases = RankComparisonJudgment.cases;
-
 it.effect("reports matching taxa without guessing whether they are one or several", () => {
   const layer = Layer.effect(
     DecisionModel.DecisionModel,
@@ -51,7 +49,9 @@ it.effect("reports matching taxa without guessing whether they are one or severa
       RecordLabel.make("Right assignment"),
     );
 
-    expect(comparison).toEqual(rankCases.SameTaxaAtRank.make({ rank: "species" }));
+    expect(comparison).toEqual(
+      RankComparisonJudgment.cases.SameTaxaAtRank.make({ rank: "species" }),
+    );
   }).pipe(Effect.provide(layer));
 });
 
@@ -120,7 +120,7 @@ it.effect("compares the original record descriptions at the requested rank", () 
   return Effect.gen(function* () {
     const result = yield* Taxonomy.sameTaxonAtRank(first, second, "species");
 
-    expect(result).toEqual(rankCases.SameTaxonAtRank.make({ rank: "species" }));
+    expect(result).toEqual(RankComparisonJudgment.cases.SameTaxonAtRank.make({ rank: "species" }));
   }).pipe(Effect.provide(modelLayer));
 });
 
@@ -198,7 +198,7 @@ it.effect(
 
     return Effect.gen(function* () {
       const comparison = yield* Taxonomy.sameGenus(first, second);
-      expect(comparison).toEqual(rankCases.Undetermined.make({ rank: "genus" }));
+      expect(comparison).toEqual(RankComparisonJudgment.cases.Undetermined.make({ rank: "genus" }));
       expect(first).toEqual(original);
       expect(first.taxonId).toBe(original.taxonId);
       expect(second).toEqual({ scientificName: "Quercus petraea" });
@@ -345,7 +345,9 @@ it.effect.each([
       policy: AcceptancePolicy.make({ minimumSupport: 0.8, minimumMargin: 0 }),
     });
 
-    expect(comparison).toEqual(rankCases.SameTaxaAtRank.make({ rank: "species" }));
+    expect(comparison).toEqual(
+      RankComparisonJudgment.cases.SameTaxaAtRank.make({ rank: "species" }),
+    );
   }).pipe(
     Effect.provide(
       classificationLayer(
@@ -372,7 +374,7 @@ it.effect.each([
       RecordLabel.make("Right assignment"),
     );
 
-    expect(comparison).toEqual(rankCases[expected].make({ rank: "species" }));
+    expect(comparison).toEqual(RankComparisonJudgment.cases[expected].make({ rank: "species" }));
   }).pipe(
     Effect.provide(
       classificationLayer(
@@ -442,7 +444,7 @@ it.effect.each([
       { policy },
     );
 
-    expect(comparison).toEqual(rankCases[expected].make({ rank: "species" }));
+    expect(comparison).toEqual(RankComparisonJudgment.cases[expected].make({ rank: "species" }));
   }).pipe(Effect.provide(classificationLayer(Classify({ label, probabilities })))),
 );
 
@@ -454,7 +456,7 @@ it.effect("abstains when the leading group has less than half the support", () =
       "species",
     );
 
-    expect(result).toEqual(rankCases.Undetermined.make({ rank: "species" }));
+    expect(result).toEqual(RankComparisonJudgment.cases.Undetermined.make({ rank: "species" }));
   }).pipe(
     Effect.provide(
       classificationLayer(
@@ -475,7 +477,7 @@ it.effect("abstains rather than breaking a tied distribution", () =>
       "species",
     );
 
-    expect(result).toEqual(rankCases.Undetermined.make({ rank: "species" }));
+    expect(result).toEqual(RankComparisonJudgment.cases.Undetermined.make({ rank: "species" }));
   }).pipe(
     Effect.provide(
       classificationLayer(
@@ -498,7 +500,7 @@ it.effect("species convenience forwards a caller's minimum-margin requirement", 
       { policy },
     );
 
-    expect(result).toEqual(rankCases.Undetermined.make({ rank: "species" }));
+    expect(result).toEqual(RankComparisonJudgment.cases.Undetermined.make({ rank: "species" }));
   }).pipe(
     Effect.provide(
       classificationLayer(
@@ -526,7 +528,9 @@ it.effect.each([
       RecordLabel.make("Voucher B42"),
     );
 
-    expect(defaultComparison).toEqual(rankCases.NoSharedTaxaAtRank.make({ rank }));
+    expect(defaultComparison).toEqual(
+      RankComparisonJudgment.cases.NoSharedTaxaAtRank.make({ rank }),
+    );
 
     const result = yield* compare(
       RecordLabel.make("Voucher A17"),
@@ -536,7 +540,7 @@ it.effect.each([
       },
     );
 
-    expect(result).toEqual(rankCases.Undetermined.make({ rank }));
+    expect(result).toEqual(RankComparisonJudgment.cases.Undetermined.make({ rank }));
   }).pipe(
     Effect.provide(
       classificationLayer(
@@ -581,7 +585,7 @@ it.effect.each([
       RecordLabel.make("Quercus robur"),
     );
 
-    expect(result).toEqual(rankCases[expected].make({ rank: "species" }));
+    expect(result).toEqual(RankComparisonJudgment.cases[expected].make({ rank: "species" }));
   }).pipe(Effect.provide(classificationLayer(Classify({ label, probabilities })))),
 );
 
@@ -608,7 +612,7 @@ it.effect.each([
         { policy },
       );
 
-      expect(result).toEqual(rankCases[expected].make({ rank: "species" }));
+      expect(result).toEqual(RankComparisonJudgment.cases[expected].make({ rank: "species" }));
     }).pipe(Effect.provide(classificationLayer(Classify({ label, probabilities })))),
 );
 
@@ -627,7 +631,9 @@ it.effect.each([
         { policy },
       );
 
-      expect(result).toEqual(rankCases.SameTaxonAtRank.make({ rank: "species" }));
+      expect(result).toEqual(
+        RankComparisonJudgment.cases.SameTaxonAtRank.make({ rank: "species" }),
+      );
     }).pipe(
       Effect.provide(
         classificationLayer(
@@ -661,7 +667,7 @@ it.effect.each([
       { policy },
     );
 
-    expect(result).toEqual(rankCases.Undetermined.make({ rank: "species" }));
+    expect(result).toEqual(RankComparisonJudgment.cases.Undetermined.make({ rank: "species" }));
   }).pipe(
     Effect.provide(
       classificationLayer(
@@ -681,7 +687,7 @@ it.effect("does not use provider-defined confidence as an acceptance gate", () =
       RecordLabel.make("Voucher B42"),
     );
 
-    expect(result).toEqual(rankCases.SameTaxonAtRank.make({ rank: "species" }));
+    expect(result).toEqual(RankComparisonJudgment.cases.SameTaxonAtRank.make({ rank: "species" }));
   }).pipe(
     Effect.provide(
       classificationLayer(
@@ -753,7 +759,7 @@ it.effect("passes all supplied metadata to the model without adding missing fiel
   return Effect.gen(function* () {
     const result = yield* Taxonomy.sameFamily(first, second);
 
-    expect(result).toEqual(rankCases.Undetermined.make({ rank: "family" }));
+    expect(result).toEqual(RankComparisonJudgment.cases.Undetermined.make({ rank: "family" }));
   }).pipe(Effect.provide(modelLayer));
 });
 
@@ -807,7 +813,9 @@ it.effect("reports a left-side diagnosis even when the other record is unidentif
       RecordLabel.make("Unidentified voucher A17"),
     );
 
-    expect(result).toEqual(rankCases.MultipleTaxaAtRank.make({ rank: "species", side: "left" }));
+    expect(result).toEqual(
+      RankComparisonJudgment.cases.MultipleTaxaAtRank.make({ rank: "species", side: "left" }),
+    );
   }).pipe(
     Effect.provide(
       classificationLayer(
@@ -837,7 +845,9 @@ it.effect.each([
       RecordLabel.make("Voucher B42"),
     );
 
-    expect(result).toEqual(rankCases.MultipleTaxaAtRank.make({ rank: "genus", side }));
+    expect(result).toEqual(
+      RankComparisonJudgment.cases.MultipleTaxaAtRank.make({ rank: "genus", side }),
+    );
   }).pipe(
     Effect.provide(
       classificationLayer(
@@ -853,7 +863,7 @@ it.effect.each([
 it.effect.each([
   {
     behavior: "does not combine support for different diagnosis sides",
-    expected: rankCases.Undetermined.make({ rank: "species" }),
+    expected: RankComparisonJudgment.cases.Undetermined.make({ rank: "species" }),
     label: "multipleLeft",
     probabilities: {
       equalSingle: 0,
@@ -866,7 +876,7 @@ it.effect.each([
   },
   {
     behavior: "abstains when diagnosis choices tie",
-    expected: rankCases.Undetermined.make({ rank: "species" }),
+    expected: RankComparisonJudgment.cases.Undetermined.make({ rank: "species" }),
     label: "multipleLeft",
     probabilities: {
       equalSingle: 0,
@@ -879,7 +889,10 @@ it.effect.each([
   },
   {
     behavior: "uses leading diagnosis support despite a selected uncertainty label",
-    expected: rankCases.MultipleTaxaAtRank.make({ rank: "species", side: "left" }),
+    expected: RankComparisonJudgment.cases.MultipleTaxaAtRank.make({
+      rank: "species",
+      side: "left",
+    }),
     label: "undetermined",
     probabilities: {
       equalSingle: 0,
@@ -892,7 +905,7 @@ it.effect.each([
   },
   {
     behavior: "abstains when a same-taxon selection ties a diagnosis",
-    expected: rankCases.Undetermined.make({ rank: "species" }),
+    expected: RankComparisonJudgment.cases.Undetermined.make({ rank: "species" }),
     label: "equalSingle",
     probabilities: {
       equalSingle: 0.5,
@@ -924,7 +937,9 @@ it.effect("uses the leading diagnosis side even when another side was selected",
       { policy },
     );
 
-    expect(result).toEqual(rankCases.MultipleTaxaAtRank.make({ rank: "species", side: "both" }));
+    expect(result).toEqual(
+      RankComparisonJudgment.cases.MultipleTaxaAtRank.make({ rank: "species", side: "both" }),
+    );
   }).pipe(
     Effect.provide(
       classificationLayer(
@@ -959,7 +974,7 @@ it.effect.each([
         { policy },
       );
 
-      expect(result).toEqual(rankCases.Undetermined.make({ rank: "species" }));
+      expect(result).toEqual(RankComparisonJudgment.cases.Undetermined.make({ rank: "species" }));
     }).pipe(
       Effect.provide(
         classificationLayer(
