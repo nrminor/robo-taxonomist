@@ -1,9 +1,12 @@
 import { expect, it } from "@effect/vitest";
+import { TypeSafeSchema } from "@effect/ai-typesafe";
 import {
+  Array,
   ConfigProvider,
   Deferred,
   Effect,
   Fiber,
+  HashMap,
   Layer,
   Match,
   Record,
@@ -315,12 +318,12 @@ it.effect(
     }),
 );
 
-const membershipReply = (choices: readonly string[]) => ({
-  model: "fixture-model",
-  answers: Record.fromEntries(
-    choices.map((choice, index) => [
-      `record${index}`,
-      {
+const membershipReply = (choices: readonly string[]) => {
+  const answersById = Array.reduce(
+    choices,
+    HashMap.empty<string, typeof TypeSafeSchema.ChoiceAnswer.Type>(),
+    (answers, choice, index) => {
+      const answer: typeof TypeSafeSchema.ChoiceAnswer.Type = {
         type: "choice",
         choice,
         confidence: 1,
@@ -332,10 +335,20 @@ const membershipReply = (choices: readonly string[]) => ({
           multipleTarget0: 0,
           [choice]: 1,
         },
-      },
-    ]),
-  ),
-});
+      };
+
+      return HashMap.set(answers, `record${index}`, answer);
+    },
+  );
+
+  const answers: { [questionId: string]: typeof TypeSafeSchema.ChoiceAnswer.Type } = {};
+
+  HashMap.forEach(answersById, (answer, questionId) => {
+    answers[questionId] = answer;
+  });
+
+  return { model: "fixture-model", answers };
+};
 
 it.effect.each([
   {

@@ -8,7 +8,7 @@ import {
   Effect,
   Exit,
   Fiber,
-  Iterable,
+  HashMap,
   Layer,
   Option,
   Predicate,
@@ -237,11 +237,51 @@ const membershipAnswer = (label: string): DecisionModel.ProviderClassifyAnswer =
     },
   });
 
-const response = (labels: readonly string[]): DecisionModel.ProviderResponse => ({
-  answers: Record.fromEntries(
-    Iterable.map(labels, (label, index) => [`record${index}`, membershipAnswer(label)] as const),
-  ),
-  usage: { inputTokens: undefined, outputTokens: undefined },
+const response = (labels: readonly string[]): DecisionModel.ProviderResponse => {
+  const answersById = Array.reduce(
+    labels,
+    HashMap.empty<string, DecisionModel.ProviderAnswer>(),
+    (answers, label, index) => {
+      const answer = membershipAnswer(label);
+
+      return HashMap.set(answers, `record${index}`, answer);
+    },
+  );
+
+  const answers: { [questionId: string]: DecisionModel.ProviderAnswer } = {};
+
+  HashMap.forEach(answersById, (answer, questionId) => {
+    answers[questionId] = answer;
+  });
+
+  return { answers, usage: { inputTokens: undefined, outputTokens: undefined } };
+};
+
+it.effect("associates reverse-inserted provider answers with their record IDs", () => {
+  const answers = {
+    record1: membershipAnswer("notMember"),
+    record0: membershipAnswer("member"),
+  };
+
+  const providerResponse: DecisionModel.ProviderResponse = {
+    answers,
+    usage: { inputTokens: undefined, outputTokens: undefined },
+  };
+
+  const layer = Layer.effect(
+    DecisionModel.DecisionModel,
+    DecisionModel.make({ decide: () => Effect.succeed(providerResponse) }),
+  );
+
+  return Effect.gen(function* () {
+    const first = RecordLabel.make("first");
+    const second = RecordLabel.make("second");
+    const target = TaxonName.make("target");
+    const partition = yield* Taxonomy.partitionRecordsByMembership([first, second], target);
+
+    expect(partition.Member).toEqual([first]);
+    expect(partition.NotMember).toEqual([second]);
+  }).pipe(Effect.provide(layer));
 });
 
 it.effect.each([
