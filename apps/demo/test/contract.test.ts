@@ -144,6 +144,7 @@ it("retains all 19 upstream failure categories while allowlisting their fields",
 
     if (!ClassificationFailure.guards.ModelFailure(failure))
       throw new Error("Expected model failure");
+
     expect(failure.reason._tag).toBe(reason._tag);
     expect(failure.retryable).toBe(reason.isRetryable);
 

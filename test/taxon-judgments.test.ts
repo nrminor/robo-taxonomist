@@ -800,6 +800,7 @@ it.effect(
       const policy = AcceptancePolicy.make({ minimumSupport: 0.65, minimumMargin: 0.3 });
       const identity = yield* Taxonomy.sameTaxon(nameA, nameB, { policy });
       expect(identity).toSatisfy(TaxonIdentityJudgment.guards.SameTaxon);
+
       const membership = yield* Taxonomy.recordBelongsTo(recordA, nameB, { policy });
       expect(membership).toSatisfy(TaxonMembershipJudgment.guards.MixedMembership);
     }).pipe(Effect.provide(layer));
@@ -1188,6 +1189,7 @@ it.effect("asks the direct containment question with original left = inner", () 
         const question = Record.get(decisions, "containment").pipe(Option.getOrThrow);
 
         if (!Predicate.isTagged(question, "Classify")) return Effect.die("Expected classification");
+
         expect(Schema.decodeUnknownSync(Schema.String)(question.instructions)).toContain(
           'Left (inner) taxon:\nScientific name: "A"\nRight (outer) taxon:\nScientific name: "B"',
         );

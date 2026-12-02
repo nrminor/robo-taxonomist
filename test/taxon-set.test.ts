@@ -468,6 +468,7 @@ it.effect(
             "right": 2
           }`),
           );
+
           const question = relationQuestion(decisions);
           expect(Record.keys(question.criteria)).toEqual([
             ...baseRelationLabels,
@@ -515,6 +516,7 @@ it.effect(
 
       if (!TaxonSetRelationJudgment.guards.MultipleTaxaInSet(result))
         throw new Error("Expected clarification");
+
       expect(result.taxon).toBe(duplicate);
       expect(result.taxon).not.toBe(a);
     }).pipe(Effect.provide(layer));
@@ -558,6 +560,7 @@ it.effect("keeps a shared DAG compact with bounded source-name reads", () => {
           TestJson.decodeSync('{"_tag":"Union","operands":[12,12]}'),
         );
         expect(state).toHaveProperty("nodes.12.record", { scientificName: "A" });
+
         const question = relationQuestion(decisions);
 
         return Effect.succeed({

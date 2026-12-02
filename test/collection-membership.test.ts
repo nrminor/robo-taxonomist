@@ -1189,6 +1189,7 @@ it.effect(
           }`),
           );
           expect(Record.keys(decisions)).toEqual(["record0", "record1"]);
+
           const firstDecision = Record.get(decisions, "record0").pipe(Option.getOrThrow);
           const secondDecision = Record.get(decisions, "record1").pipe(Option.getOrThrow);
 
@@ -1242,8 +1243,10 @@ it.effect(
       expect(partition.MultipleTaxaInTarget).toEqual([
         { record: first, target: TaxonSet.of(problemName) },
       ]);
+
       const diagnosis = Array.head(partition.MultipleTaxaInTarget).pipe(Option.getOrThrow);
       const unresolved = Array.head(partition.Undetermined).pipe(Option.getOrThrow);
+
       expect(diagnosis.record).toBe(first);
       expect(unresolved).toBe(second);
       expect(partition.Member).toEqual([]);
@@ -1383,6 +1386,7 @@ it.effect("retains the original late clarification leader at quantified policy b
 
     if (!CollectionMembershipJudgment.guards.MultipleTaxaInTarget(result))
       throw new Error("Expected clarification");
+
     expect(result.target).toBe(b);
   }).pipe(Effect.provide(layer));
 });
@@ -1936,6 +1940,7 @@ it.effect(
 
             if (instructions.endsWith('Scientific name: "first sentinel"')) {
               expect(Record.keys(decisions)).toEqual(["record0", "record1", "record2"]);
+
               const sharedQuestion = Record.get(decisions, "record1").pipe(Option.getOrThrow);
               const outsideQuestion = Record.get(decisions, "record2").pipe(Option.getOrThrow);
 
@@ -1949,6 +1954,7 @@ it.effect(
 
               expect(sharedInstructions).toContain('Scientific name: "shared"');
               expect(outsideInstructions).toContain('Scientific name: "outside"');
+
               yield* Deferred.succeed(firstStarted, undefined);
               yield* Deferred.await(releaseFirst);
               completed.push("first");
@@ -1958,6 +1964,7 @@ it.effect(
 
             if (instructions.endsWith('Scientific name: "second sentinel"')) {
               expect(Record.keys(decisions)).toEqual(["record0", "record1", "record2"]);
+
               const sharedQuestion = Record.get(decisions, "record1").pipe(Option.getOrThrow);
               const uncertainQuestion = Record.get(decisions, "record2").pipe(Option.getOrThrow);
 
@@ -1971,6 +1978,7 @@ it.effect(
 
               expect(sharedInstructions).toContain('Scientific name: "shared"');
               expect(uncertainInstructions).toContain('Scientific name: "uncertain"');
+
               yield* Deferred.succeed(secondStarted, undefined);
               yield* Deferred.await(releaseSecond);
               completed.push("second");
@@ -1981,6 +1989,7 @@ it.effect(
 
             expect(instructions).toContain('Scientific name: "third sentinel"');
             expect(Record.keys(decisions)).toEqual(["record0", "record1"]);
+
             const sharedQuestion = Record.get(decisions, "record1").pipe(Option.getOrThrow);
 
             const sharedInstructions = yield* Schema.decodeUnknownEffect(Schema.String)(
@@ -1988,6 +1997,7 @@ it.effect(
             ).pipe(Effect.orDie);
 
             expect(sharedInstructions).toContain('Scientific name: "shared"');
+
             yield* Deferred.succeed(thirdStarted, undefined);
             yield* Deferred.await(releaseThird);
             completed.push("third");
@@ -2012,7 +2022,9 @@ it.effect(
       yield* Deferred.succeed(releaseSecond, undefined);
       yield* Deferred.await(secondFinished);
       yield* Deferred.succeed(releaseFirst, undefined);
+
       const partition = yield* Fiber.join(fiber);
+
       expect(completed).toEqual(["third", "second", "first"]);
       expect(partition).toEqual({
         Member: [first, shared, third],
@@ -2021,6 +2033,7 @@ it.effect(
         Undetermined: [uncertain],
         MultipleTaxaInTarget: [{ record: shared, target: TaxonSet.of(target) }],
       });
+
       const firstMember = Array.head(partition.Member).pipe(Option.getOrThrow);
       const secondMember = Array.get(partition.Member, 1).pipe(Option.getOrThrow);
       const thirdMember = Array.get(partition.Member, 2).pipe(Option.getOrThrow);
@@ -2029,6 +2042,7 @@ it.effect(
       const mixed = Array.head(partition.MixedMembership).pipe(Option.getOrThrow);
       const unresolved = Array.head(partition.Undetermined).pipe(Option.getOrThrow);
       const diagnosis = Array.head(partition.MultipleTaxaInTarget).pipe(Option.getOrThrow);
+
       expect(firstMember).toBe(first);
       expect(secondMember).toBe(shared);
       expect(thirdMember).toBe(third);
