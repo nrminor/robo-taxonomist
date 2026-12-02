@@ -1,20 +1,26 @@
 import { NodeServices } from "@effect/platform-node";
-import { Effect, Exit, FileSystem, Path } from "effect";
+import { Data, Effect, Exit, FileSystem, Path, Result, Schema } from "effect";
+import { AiError, DecisionModel } from "effect/ai";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { it } from "@effect/vitest";
 import { expect } from "vitest";
-import { Trait } from "traits";
+import { Trait, TraitsConfig } from "traits";
+import { Source, SourceLocation } from "traits/Source";
+import { TraitsContext } from "traits/TraitsContext";
 import { TraitEvaluation, requiresReview } from "traits/TraitEvaluation";
 import {
   assessmentExitCode,
   changedFiles,
-  chunks,
   formatFinding,
   loadTraits,
   parseArgs,
   repositoryRoot,
+  reviewFile,
   selectTraits,
 } from "../tools/traits/review.ts";
+import config from "../traits.ts";
+
+const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
 
 it("accepts the default, working-tree and pinned selection modes", () => {
   const sha = "a".repeat(40);
@@ -26,12 +32,11 @@ it("accepts the default, working-tree and pinned selection modes", () => {
 
 it("reports the whole chunk, not an invented exact location", () => {
   const source = Array.from({ length: 205 }, (_, i) => `line ${i + 1}`).join("\n");
-  const parts = chunks({ path: "src/example.ts", source });
-  expect(parts).toHaveLength(2);
-  const second = parts[1];
-  expect(second).toBeDefined();
 
-  if (second === undefined) return;
+  const whole = Source.make({
+    text: source,
+    location: SourceLocation.cases.File.make({ path: "src/example.ts", startLine: 1 }),
+  });
 
   const trait = Trait.Trait.make({
     name: Trait.TraitName.make("test-rule"),
@@ -42,7 +47,7 @@ it("reports the whole chunk, not an invented exact location", () => {
 
   const evaluation = TraitEvaluation.make({
     trait,
-    source: second,
+    source: whole,
     assessment: {
       classification: "inconclusive",
       probabilities: { compliant: 0, violation: 0, "not-applicable": 0, inconclusive: 1 },
@@ -52,8 +57,165 @@ it("reports the whole chunk, not an invented exact location", () => {
   expect(requiresReview(evaluation)).toBe(true);
   expect(assessmentExitCode([evaluation])).toBe(1);
   expect(assessmentExitCode([])).toBe(0);
-  expect(formatFinding(evaluation)).toBe("src/example.ts: lines 201–205: inconclusive: test-rule");
+  expect(formatFinding(evaluation)).toBe("src/example.ts: lines 1–205: inconclusive: test-rule");
 });
+
+it.effect(
+  "reviews whole files and losslessly splits only when the evaluator rejects their size",
+  () =>
+    Effect.gen(function* () {
+      const settings = yield* Schema.decodeEffect(TraitsConfig)(config);
+
+      const requests: Array<DecisionModel.ProviderOptions> = [];
+
+      const model = yield* DecisionModel.make({
+        decide: ({ state, decisions }) => {
+          requests.push({ state, decisions });
+
+          const answer = Classify({
+            label: "compliant",
+            probabilities: { compliant: 1, violation: 0, "not-applicable": 0, inconclusive: 0 },
+          });
+
+          return Effect.succeed({
+            answers: { "first-rule": answer, "second-rule": answer },
+            usage: { inputTokens: undefined, outputTokens: undefined },
+          });
+        },
+      });
+
+      const context = TraitsContext.of({
+        configRoot: ".",
+        config: settings,
+        excludes: [],
+        asDecision: (effect) => effect,
+        asFileRead: (effect) => effect,
+      });
+
+      const traits = ["first-rule", "second-rule"].map((name) =>
+        Trait.Trait.make({
+          name: Trait.TraitName.make(name),
+          subject: "Code",
+          requirement: "Be correct",
+          purpose: "Correctness",
+        }),
+      );
+
+      const run = (source: string) =>
+        reviewFile({ path: "src/example.ts", source }, traits).pipe(
+          Effect.provideService(TraitsContext, context),
+          Effect.provideService(DecisionModel.DecisionModel, model),
+        );
+
+      const small = Array.from({ length: 205 }, (_, index) => `line ${index + 1}`).join("\n");
+
+      const whole = yield* run(small);
+      expect(whole).toHaveLength(2);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]?.state).toEqual({
+        source: {
+          text: small,
+          location: SourceLocation.cases.File.make({ path: "src/example.ts", startLine: 1 }),
+        },
+      });
+      expect(requests[0]?.decisions["first-rule"]?.instructions).toContain("first-rule");
+      expect(requests[0]?.decisions["second-rule"]?.instructions).toContain("second-rule");
+
+      requests.length = 0;
+
+      const large =
+        Array.from({ length: 120 }, (_, index) => `${index}: ${'😃"\\'.repeat(45)}`).join("\n") +
+        "\n";
+
+      const split = yield* run(large);
+
+      const sources = split
+        .filter((item) => item.trait.name === "first-rule")
+        .map((item) => item.source);
+
+      expect(sources.length).toBeGreaterThan(1);
+      expect(sources.map((source) => source.text).join("\n")).toBe(large);
+
+      let nextLine = 1;
+
+      for (const source of sources) {
+        expect(source.location).toEqual(
+          SourceLocation.cases.File.make({
+            path: "src/example.ts",
+            startLine: nextLine,
+          }),
+        );
+        nextLine += source.text.split("\n").length;
+      }
+
+      expect(split).toHaveLength(sources.length * traits.length);
+      expect(requests).toHaveLength(sources.length);
+      expect(requests.map((request) => request.state)).toEqual(
+        sources.map((source) => ({ source })),
+      );
+
+      for (const request of requests) {
+        expect(request.decisions).toEqual({
+          "first-rule": request.decisions["first-rule"],
+          "second-rule": request.decisions["second-rule"],
+        });
+        expect(request.decisions["first-rule"]?.instructions).toContain("first-rule");
+        expect(request.decisions["second-rule"]?.instructions).toContain("second-rule");
+      }
+
+      requests.length = 0;
+
+      const oversized = yield* run("😃".repeat(24_000)).pipe(Effect.exit);
+      expect(Exit.isFailure(oversized)).toBe(true);
+      expect(String(oversized)).toContain("src/example.ts:1");
+      expect(requests).toHaveLength(0);
+
+      const hugeTrait = Trait.Trait.make({
+        name: Trait.TraitName.make("second-rule"),
+        subject: "Code",
+        requirement: "x".repeat(24_000),
+        purpose: "Correctness",
+      });
+
+      const tooLarge = yield* reviewFile({ path: "src/example.ts", source: "one\ntwo" }, [
+        ...traits.slice(0, 1),
+        hugeTrait,
+      ]).pipe(
+        Effect.provideService(TraitsContext, context),
+        Effect.provideService(DecisionModel.DecisionModel, model),
+        Effect.exit,
+      );
+
+      expect(Exit.isFailure(tooLarge)).toBe(true);
+      expect(String(tooLarge)).toContain("second-rule");
+      expect(requests).toHaveLength(0);
+
+      const failure = AiError.make({
+        module: "TestProvider",
+        method: "decide",
+        reason: new AiError.UnknownError({ description: "fixture failure" }),
+      });
+
+      let calls = 0;
+
+      const failingModel = yield* DecisionModel.make({
+        decide: () => {
+          calls++;
+
+          return Effect.fail(failure);
+        },
+      });
+
+      const failed = yield* reviewFile({ path: "src/example.ts", source: small }, traits).pipe(
+        Effect.provideService(TraitsContext, context),
+        Effect.provideService(DecisionModel.DecisionModel, failingModel),
+        Effect.result,
+      );
+
+      expect(failed).toEqual(Result.fail(failure));
+      expect(calls).toBe(1);
+    }),
+);
 
 it.effect("validates every Markdown trait and its filename", () =>
   Effect.gen(function* () {
@@ -143,7 +305,6 @@ it.effect("rejects file directives without exception approval", () =>
     ].join("\n");
 
     const file = { path: "test/example.test.ts", source };
-    expect(chunks(file)).toHaveLength(2);
     const result = yield* selectTraits(file, [trait]).pipe(Effect.exit);
     expect(Exit.isFailure(result)).toBe(true);
   }),

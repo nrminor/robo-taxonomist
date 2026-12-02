@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { isAbsolute, matchesGlob, relative, resolve, sep } from "node:path";
-import { Data, Effect } from "effect";
+import { Data, Effect, Result } from "effect";
 import { Trait } from "traits";
 import { Source, SourceLocation } from "traits/Source";
 import * as TraitEvaluation from "traits/TraitEvaluation";
@@ -177,22 +177,6 @@ export const loadTraits = (root: string) =>
     return traits;
   });
 
-export const chunks = (file: ReviewFile) => {
-  const lines = file.source.split("\n");
-
-  return Array.from({ length: Math.ceil(lines.length / 200) }, (_, index) => {
-    const startLine = index * 200 + 1;
-    const text = lines.slice(index * 200, index * 200 + 200).join("\n");
-
-    const location = SourceLocation.cases.File.make({
-      path: file.path,
-      startLine,
-    });
-
-    return Source.make({ text, location });
-  });
-};
-
 const sourceOnlyTraits = new Set([
   "bound-and-filter-retries",
   "bound-runtime-io-concurrency",
@@ -233,13 +217,48 @@ export const reviewFile = (file: ReviewFile, traits: ReadonlyArray<Trait.Trait>)
   Effect.gen(function* () {
     const active = yield* selectTraits(file, traits);
 
-    const results = yield* Effect.forEach(
-      chunks(file),
-      (source) => TraitEvaluation.evaluateAll(active, source),
-      { concurrency: "unbounded" },
-    );
+    const pending = [{ startLine: 1, lines: file.source.split("\n") }];
+    const results: Array<TraitEvaluation.TraitEvaluation> = [];
 
-    return results.flat();
+    while (pending.length > 0) {
+      const part = pending.shift();
+
+      if (part === undefined) break;
+
+      const location = SourceLocation.cases.File.make({
+        path: file.path,
+        startLine: part.startLine,
+      });
+
+      const source = Source.make({ text: part.lines.join("\n"), location });
+
+      // The evaluator checks every trait's size before issuing any model requests.
+      const evaluated = yield* TraitEvaluation.evaluateAll(active, source).pipe(
+        Effect.map(Result.succeed),
+        Effect.catchTag("TraitAssessmentTooLargeError", (error) =>
+          Effect.succeed(Result.fail(error)),
+        ),
+      );
+
+      if (Result.isSuccess(evaluated)) {
+        results.push(...evaluated.success);
+        continue;
+      }
+
+      if (part.lines.length === 1)
+        return yield* new ReviewInputError({
+          message: `Cannot review ${file.path}:${part.startLine}: this line and trait ${evaluated.failure.traitName} exceed the evaluator's byte budget.`,
+          cause: evaluated.failure,
+        });
+
+      const midpoint = Math.floor(part.lines.length / 2);
+      pending.unshift(
+        { startLine: part.startLine, lines: part.lines.slice(0, midpoint) },
+        { startLine: part.startLine + midpoint, lines: part.lines.slice(midpoint) },
+      );
+    }
+
+    return results;
   });
 
 export const formatFinding = (evaluation: TraitEvaluation.TraitEvaluation) => {
