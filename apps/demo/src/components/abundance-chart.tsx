@@ -160,10 +160,10 @@ const settlesAppearance = (event: TransitionEvent<HTMLElement>): boolean =>
   (event.target === event.currentTarget.firstElementChild && event.propertyName === "transform");
 
 const selectionStory = (
-  selected: Option.Option<Display.RecordFinding>,
+  maybeSelected: Option.Option<Display.RecordFinding>,
   findings: Display.PanelFindings,
 ): string =>
-  Option.match(selected, {
+  Option.match(maybeSelected, {
     onNone: () => "Select a record to locate its segment in matching targets.",
     onSome: ({ record, matches, acceptedTargets }) => {
       const count = acceptedTargets.size;
@@ -181,12 +181,12 @@ const selectionStory = (
 const describeRow = (row: PresentedRow, selectedId: string | undefined, maximum: number) => {
   const target = row.composition;
 
-  const selected =
+  const maybeSelected =
     selectedId === undefined
       ? Option.none()
       : Array.findFirst(row.findings.records, (entry) => entry.record.id === selectedId);
 
-  const selectedMatch = Option.flatMap(selected, (entry) =>
+  const maybeSelectedMatch = Option.flatMap(maybeSelected, (entry) =>
     Array.findFirst(entry.matches, (match) => match.target.id === target.id),
   );
 
@@ -194,8 +194,8 @@ const describeRow = (row: PresentedRow, selectedId: string | undefined, maximum:
   // painted row does, so missing findings there are an invariant failure.
   const match =
     selectedId !== undefined && row.phase !== "hidden"
-      ? Option.getOrThrow(selectedMatch)
-      : Option.getOrUndefined(selectedMatch);
+      ? Option.getOrThrow(maybeSelectedMatch)
+      : Option.getOrUndefined(maybeSelectedMatch);
 
   const contributes = target.contributors.some((entry) => entry.id === selectedId);
   const result = match === undefined ? undefined : Display.judgmentPresentation(match.judgment);
@@ -217,10 +217,9 @@ const describeRow = (row: PresentedRow, selectedId: string | undefined, maximum:
       ? ""
       : ` · ${judgment}${result?.support === undefined ? "" : ` · Accepted answer support: ${Display.formatPercent(result.support)}`}`;
 
-  const composition =
-    target.contributors.length === 0
-      ? ""
-      : ` · Records: ${target.contributors.map((entry) => `${entry.name} ${Display.formatPercent(entry.abundance / 100)}`).join("; ")}`;
+  const composition = Array.isReadonlyArrayEmpty(target.contributors)
+    ? ""
+    : ` · Records: ${target.contributors.map((entry) => `${entry.name} ${Display.formatPercent(entry.abundance / 100)}`).join("; ")}`;
 
   return {
     target,
@@ -269,16 +268,16 @@ export const AbundanceChart = ({
   readonly revision: symbol;
   readonly animatePanels?: boolean;
 }) => {
-  const selection = useAtomValue(recordSelectionAtom);
+  const maybeSelection = useAtomValue(recordSelectionAtom);
   const reduce = useSyncExternalStore(subscribeReducedMotion, reducedMotion, serverReducedMotion);
   const animate = animatePanels && !reduce;
 
-  const selected = Option.flatMap(selection, ({ recordId }) =>
+  const maybeSelected = Option.flatMap(maybeSelection, ({ recordId }) =>
     Array.findFirst(findings.records, (entry) => entry.record.id === recordId),
   );
 
-  const selectedId = Option.getOrUndefined(selected)?.record.id;
-  const hasSelection = Option.isSome(selected);
+  const selectedId = Option.getOrUndefined(maybeSelected)?.record.id;
+  const hasSelection = Option.isSome(maybeSelected);
 
   const [presentation, dispatch] = useReducer(
     reducePresentation,
@@ -292,7 +291,7 @@ export const AbundanceChart = ({
     dispatch({ findings, animate, revision });
   }
 
-  const story = selectionStory(selected, findings);
+  const story = selectionStory(maybeSelected, findings);
 
   return (
     <figure aria-label="Count abundance for each target">

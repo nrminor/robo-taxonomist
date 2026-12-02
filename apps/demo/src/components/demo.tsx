@@ -33,9 +33,9 @@ const SuccessfulResults = ({
 }) => {
   const { display, animate } = candidate;
   const { response, findings } = display;
-  const selection = useAtomValue(recordSelectionAtom);
-  const recordId = Option.getOrUndefined(selection)?.recordId;
-  const record = records.find((entry) => entry.id === recordId);
+  const maybeSelection = useAtomValue(recordSelectionAtom);
+  const recordId = Option.getOrUndefined(maybeSelection)?.recordId;
+  const maybeRecord = Array.findFirst(records, (entry) => entry.id === recordId);
   useLayoutEffect(() => {
     onCommit(candidate);
   }, [candidate, onCommit]);
@@ -53,9 +53,11 @@ const SuccessfulResults = ({
         <div className={styles.resultSummary}>
           <div className={styles.chartInspection}>
             {feedback ??
-              (record === undefined
-                ? "Select an input record to inspect its matches."
-                : `Selected record: ${record.name} · ${formatSampleShare(record.abundance)} of sample`)}
+              Option.match(maybeRecord, {
+                onNone: () => "Select an input record to inspect its matches.",
+                onSome: (record) =>
+                  `Selected record: ${record.name} · ${formatSampleShare(record.abundance)} of sample`,
+              })}
           </div>
           <p>
             <span>
@@ -127,8 +129,8 @@ export const Demo = () => {
     initialActive,
     awaitingInitial,
     request,
-    committed,
-    candidate,
+    committed: maybeCommitted,
+    candidate: maybeCandidate,
     pending,
     visible,
     failure,
@@ -143,7 +145,7 @@ export const Demo = () => {
   const response =
     pending || failure !== undefined || initialActive
       ? undefined
-      : Option.getOrUndefined(candidate)?.display.response;
+      : Option.getOrUndefined(maybeCandidate)?.display.response;
 
   const requestedPanel = Option.getOrThrow(
     Array.findFirst(panels, (panel) => panel.id === request.panelId),
@@ -151,7 +153,7 @@ export const Demo = () => {
 
   const requestedName = requestedPanel.name;
 
-  const retained = Option.match(committed, {
+  const retained = Option.match(maybeCommitted, {
     onNone: () => "No panel results have been displayed yet.",
     onSome: ({ display }) => `Still showing ${display.findings.panel.name}.`,
   });
@@ -166,7 +168,7 @@ export const Demo = () => {
     progressAction = "Updating to";
   }
 
-  const progress = `${progressAction} ${requestedName}. ${retained}${request.hints !== undefined && request.hints.length > 0 ? " Using supplied taxonomic hints for this request." : ""}`;
+  const progress = `${progressAction} ${requestedName}. ${retained}${request.hints !== undefined && Array.isReadonlyArrayNonEmpty(request.hints) ? " Using supplied taxonomic hints for this request." : ""}`;
 
   const feedback = visible ? (
     <CommittedFeedback token={token} onCommit={feedbackCommitted}>
@@ -222,7 +224,7 @@ export const Demo = () => {
         </aside>
         <div className={styles.results} aria-busy={pending || awaitingInitial}>
           {initialActive && <InitialReader token={token} reportInitial={reportInitial} />}
-          {Option.match(candidate, {
+          {Option.match(maybeCandidate, {
             onNone: () =>
               awaitingInitial || pending ? (
                 <LoadingResults panel={requestedPanel} feedback={feedback} />
