@@ -9,7 +9,9 @@ requirement: Use Option<A> for an application-owned value that may be absent,
 applicability: Keep required wire, storage, and host representations intact.
   Convert nullable input to Option when it enters the model. A direct yes/no
   presence test need not construct an Option. Returning null to render no child
-  is not model state.
+  is not model state. Tests may assert presence by unwrapping an Option when
+  absence fails the test. This does not replace handling expected absence in
+  application code.
 purpose: Make absence explicit in application code without forcing external APIs
   to speak Option.
 ---
