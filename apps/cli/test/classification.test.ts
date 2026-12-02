@@ -242,6 +242,8 @@ it.effect("emits one complete empty result with the supplied panel when there ar
         usage: [],
       },
     ]);
+    expect(wire[0]).toHaveProperty("panel._tag", "Taxon");
+    expect(wire[0]).toHaveProperty("panel.record.scientificName", "Quercus");
     expect(result.requests).toBe(0);
   }),
 );

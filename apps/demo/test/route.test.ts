@@ -131,6 +131,10 @@ it.effect("preserves the provider error until the HTTP boundary", () =>
     expect(wire).not.toContain("SECRET");
     const document = yield* TestJson.decode(wire);
 
+    expect(document).toHaveProperty("_tag", "ModelFailure");
+    expect(document).toHaveProperty("reason._tag", "RateLimitError");
+    expect(document).not.toHaveProperty("reason.retryAfterMs");
+
     const failure = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(ClassificationFailure))(
       document,
     );
