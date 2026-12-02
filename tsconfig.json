@@ -128,8 +128,9 @@
               "test/text-values.test.ts",
               "test/taxon-set.test.ts",
               "test/taxon-set.property.test.ts",
-              "test/clef-review.test.ts",
-              "tools/clef/clef.ts",
+              "test/traits-review.test.ts",
+              "tools/traits/cli.ts",
+              "traits.ts",
               "**/apps/demo/**/*.ts",
               "**/apps/demo/**/*.tsx",
               "**/apps/cli/**/*.ts"

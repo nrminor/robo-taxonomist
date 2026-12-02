@@ -20,11 +20,11 @@
 !/.agents/
 !/.agents/traits/
 !/.agents/traits/*.md
+!/.agents/traits.LICENSE
 
 !/tools/
-!/tools/clef/
-!/tools/clef/*.ts
-!/tools/clef/effect-rules.LICENSE
+!/tools/traits/
+!/tools/traits/*.ts
 !/tools/oxlint/
 !/tools/oxlint/anti-slop/
 !/tools/oxlint/anti-slop/**/
