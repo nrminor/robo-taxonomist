@@ -31,8 +31,6 @@ import * as TestJson from "./Json.ts";
 
 const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
 
-const relationCases = TaxonSetRelationJudgment.cases;
-
 function relationQuestion(decisions: Readonly<Record<string, Decision.Any>>) {
   const question = Option.getOrThrow(Record.get(decisions, "relation"));
 
@@ -271,7 +269,7 @@ it.effect.each(operations)(
     return Effect.gen(function* () {
       const result = yield* operation(left, right);
 
-      const expected = relationCases.MultipleTaxaInSet.make({
+      const expected = TaxonSetRelationJudgment.cases.MultipleTaxaInSet.make({
         relation,
         side: "right",
         taxon: right,
@@ -327,7 +325,7 @@ it.effect(
     return Effect.gen(function* () {
       const result = yield* TaxonSet.overlaps(left, birch);
 
-      const expected = relationCases.MultipleTaxaInSet.make({
+      const expected = TaxonSetRelationJudgment.cases.MultipleTaxaInSet.make({
         relation: "overlap",
         side: "left",
         taxon: beech,
@@ -371,7 +369,7 @@ it.effect.each([
     for (const [index, [relation, operation]] of operations.entries()) {
       const comparison = yield* operation(left, right);
       const expectedTag = Array.get(expected, index).pipe(Option.getOrThrow);
-      expect(comparison).toEqual(relationCases[expectedTag].make({ relation }));
+      expect(comparison).toEqual(TaxonSetRelationJudgment.cases[expectedTag].make({ relation }));
     }
   }).pipe(
     Effect.provide(
@@ -397,7 +395,9 @@ it.effect.each([
         TaxonSet.of(TaxonName.make("B")),
       );
 
-      expect(subset).toEqual(relationCases[expectedTag].make({ relation: "subset" }));
+      expect(subset).toEqual(
+        TaxonSetRelationJudgment.cases[expectedTag].make({ relation: "subset" }),
+      );
     }).pipe(
       Effect.provide(
         relationLayer(
@@ -417,7 +417,9 @@ it.effect("keeps a grouped probability tie unresolved", () =>
       TaxonSet.of(TaxonName.make("B")),
     );
 
-    expect(subset).toEqual(relationCases.Undetermined.make({ relation: "subset" }));
+    expect(subset).toEqual(
+      TaxonSetRelationJudgment.cases.Undetermined.make({ relation: "subset" }),
+    );
   }).pipe(
     Effect.provide(
       relationLayer(
@@ -503,7 +505,7 @@ it.effect(
     return Effect.gen(function* () {
       const result = yield* TaxonSet.overlaps(left, right);
 
-      const expected = relationCases.MultipleTaxaInSet.make({
+      const expected = TaxonSetRelationJudgment.cases.MultipleTaxaInSet.make({
         relation: "overlap",
         side: "right",
         taxon: duplicate,
@@ -575,7 +577,9 @@ it.effect("keeps a shared DAG compact with bounded source-name reads", () => {
 
   return Effect.gen(function* () {
     const equivalence = yield* TaxonSet.equivalent(expression, expression);
-    expect(equivalence).toEqual(relationCases.Yes.make({ relation: "equivalent" }));
+    expect(equivalence).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "equivalent" }),
+    );
     expect(MutableRef.get(leafReads)).toBeLessThanOrEqual(64);
   }).pipe(Effect.provide(layer));
 });
@@ -673,18 +677,18 @@ it.effect("accepts an Effect-rescaled set answer despite zero confidence", () =>
       policy: AcceptancePolicy.make({ minimumSupport: 0.65, minimumMargin: 0.3 }),
     });
 
-    expect(subset).toEqual(relationCases.Yes.make({ relation: "subset" }));
+    expect(subset).toEqual(TaxonSetRelationJudgment.cases.Yes.make({ relation: "subset" }));
   }).pipe(Effect.provide(layer));
 });
 
 for (const [relation, operation, yesTag, noTag, yesLabel, noLabel] of operations) {
   it.effect.each([
-    [yesLabel, relationCases[yesTag].make({ relation })],
-    [noLabel, relationCases[noTag].make({ relation })],
-    ["undetermined", relationCases.Undetermined.make({ relation })],
+    [yesLabel, TaxonSetRelationJudgment.cases[yesTag].make({ relation })],
+    [noLabel, TaxonSetRelationJudgment.cases[noTag].make({ relation })],
+    ["undetermined", TaxonSetRelationJudgment.cases.Undetermined.make({ relation })],
     [
       "multipleLeft0",
-      relationCases.MultipleTaxaInSet.make({
+      TaxonSetRelationJudgment.cases.MultipleTaxaInSet.make({
         relation,
         side: "left",
         taxon: TaxonSet.of(TaxonName.make("A")),
@@ -692,7 +696,7 @@ for (const [relation, operation, yesTag, noTag, yesLabel, noLabel] of operations
     ],
     [
       "multipleRight0",
-      relationCases.MultipleTaxaInSet.make({
+      TaxonSetRelationJudgment.cases.MultipleTaxaInSet.make({
         relation,
         side: "right",
         taxon: TaxonSet.of(TaxonName.make("B")),
@@ -789,7 +793,7 @@ it.effect(
     return Effect.gen(function* () {
       const result = yield* TaxonSet.isSubsetOf(left, right);
 
-      const expected = relationCases.MultipleTaxaInSet.make({
+      const expected = TaxonSetRelationJudgment.cases.MultipleTaxaInSet.make({
         relation: "subset",
         side: "right",
         taxon: a,
@@ -816,23 +820,37 @@ it.effect("uses only the listed literal Empty shortcuts, without certifying othe
 
   return Effect.gen(function* () {
     const emptySubset = yield* TaxonSet.isSubsetOf(empty, problematic);
-    expect(emptySubset).toEqual(relationCases.Yes.make({ relation: "subset" }));
+    expect(emptySubset).toEqual(TaxonSetRelationJudgment.cases.Yes.make({ relation: "subset" }));
     const properSubset = yield* TaxonSet.isProperSubsetOf(problematic, empty);
-    expect(properSubset).toEqual(relationCases.No.make({ relation: "proper-subset" }));
+    expect(properSubset).toEqual(
+      TaxonSetRelationJudgment.cases.No.make({ relation: "proper-subset" }),
+    );
     const emptyEquivalence = yield* TaxonSet.equivalent(empty, empty);
-    expect(emptyEquivalence).toEqual(relationCases.Yes.make({ relation: "equivalent" }));
+    expect(emptyEquivalence).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "equivalent" }),
+    );
     const leftEmptyOverlap = yield* TaxonSet.overlaps(empty, problematic);
-    expect(leftEmptyOverlap).toEqual(relationCases.No.make({ relation: "overlap" }));
+    expect(leftEmptyOverlap).toEqual(
+      TaxonSetRelationJudgment.cases.No.make({ relation: "overlap" }),
+    );
     const rightEmptyOverlap = yield* TaxonSet.overlaps(problematic, empty);
-    expect(rightEmptyOverlap).toEqual(relationCases.No.make({ relation: "overlap" }));
+    expect(rightEmptyOverlap).toEqual(
+      TaxonSetRelationJudgment.cases.No.make({ relation: "overlap" }),
+    );
     const leftEmptyDisjoint = yield* TaxonSet.disjoint(empty, problematic);
-    expect(leftEmptyDisjoint).toEqual(relationCases.Yes.make({ relation: "disjoint" }));
+    expect(leftEmptyDisjoint).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "disjoint" }),
+    );
     const rightEmptyDisjoint = yield* TaxonSet.disjoint(problematic, empty);
-    expect(rightEmptyDisjoint).toEqual(relationCases.Yes.make({ relation: "disjoint" }));
+    expect(rightEmptyDisjoint).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "disjoint" }),
+    );
     const invalidOperand = {};
     // @ts-expect-error Shortcut facts do not validate the unused right operand.
     const invalidOperandSubset = yield* TaxonSet.isSubsetOf(empty, invalidOperand);
-    expect(invalidOperandSubset).toEqual(relationCases.Yes.make({ relation: "subset" }));
+    expect(invalidOperandSubset).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "subset" }),
+    );
   }).pipe(Effect.provide(layer));
 });
 
@@ -872,17 +890,23 @@ it.effect("does not invent emptiness or inhabitation from nonliteral syntax", ()
 
   return Effect.gen(function* () {
     const subset = yield* TaxonSet.isSubsetOf(nonliteralEmpty, empty);
-    expect(subset).toEqual(relationCases.Yes.make({ relation: "subset" }));
+    expect(subset).toEqual(TaxonSetRelationJudgment.cases.Yes.make({ relation: "subset" }));
     const leftEquivalence = yield* TaxonSet.equivalent(empty, a);
-    expect(leftEquivalence).toEqual(relationCases.Yes.make({ relation: "equivalent" }));
+    expect(leftEquivalence).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "equivalent" }),
+    );
     const rightEquivalence = yield* TaxonSet.equivalent(a, empty);
-    expect(rightEquivalence).toEqual(relationCases.Yes.make({ relation: "equivalent" }));
+    expect(rightEquivalence).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "equivalent" }),
+    );
     const properSubset = yield* TaxonSet.isProperSubsetOf(empty, nonliteralEmpty);
-    expect(properSubset).toEqual(relationCases.Yes.make({ relation: "proper-subset" }));
+    expect(properSubset).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "proper-subset" }),
+    );
     const overlap = yield* TaxonSet.overlaps(zeroNames, zeroNames);
-    expect(overlap).toEqual(relationCases.Yes.make({ relation: "overlap" }));
+    expect(overlap).toEqual(TaxonSetRelationJudgment.cases.Yes.make({ relation: "overlap" }));
     const disjoint = yield* TaxonSet.disjoint(nonliteralEmpty, nonliteralEmpty);
-    expect(disjoint).toEqual(relationCases.No.make({ relation: "disjoint" }));
+    expect(disjoint).toEqual(TaxonSetRelationJudgment.cases.No.make({ relation: "disjoint" }));
     expect(seen).toHaveLength(6);
     expect(seen[4]).toEqual(
       TestJson.decodeSync(`{
@@ -958,7 +982,7 @@ for (const [relation, operation, yesTag, , yesLabel, noLabel] of operations) {
           ),
         );
 
-        expect(comparison).toEqual(relationCases[expectedTag].make({ relation }));
+        expect(comparison).toEqual(TaxonSetRelationJudgment.cases[expectedTag].make({ relation }));
       }),
   );
   it.effect(`accepts ${relation} exact support and margin boundary`, () =>
@@ -979,7 +1003,12 @@ for (const [relation, operation, yesTag, , yesLabel, noLabel] of operations) {
         ),
       );
 
-      const expected = relationCases.MultipleTaxaInSet.make({ relation, side: "right", taxon: b });
+      const expected = TaxonSetRelationJudgment.cases.MultipleTaxaInSet.make({
+        relation,
+        side: "right",
+        taxon: b,
+      });
+
       expect(result).toEqual(expected);
     }),
   );
@@ -1206,7 +1235,7 @@ it.effect("maps a single overlap observation to disjoint without another classif
 
   return Effect.gen(function* () {
     const disjoint = yield* TaxonSet.disjoint(set, set);
-    expect(disjoint).toEqual(relationCases.No.make({ relation: "disjoint" }));
+    expect(disjoint).toEqual(TaxonSetRelationJudgment.cases.No.make({ relation: "disjoint" }));
     expect(calls).toBe(1);
   }).pipe(Effect.provide(layer));
 });
@@ -1247,7 +1276,7 @@ it.effect("asks overlap directly with one complete-expression classification", (
 
   return Effect.gen(function* () {
     const overlap = yield* TaxonSet.overlaps(set, set);
-    expect(overlap).toEqual(relationCases.No.make({ relation: "overlap" }));
+    expect(overlap).toEqual(TaxonSetRelationJudgment.cases.No.make({ relation: "overlap" }));
     expect(calls).toBe(1);
   }).pipe(Effect.provide(layer));
 });
@@ -1287,7 +1316,9 @@ it.effect("asks organism-set equivalence directly even for the same expression",
 
   return Effect.gen(function* () {
     const equivalence = yield* TaxonSet.equivalent(set, set);
-    expect(equivalence).toEqual(relationCases.Yes.make({ relation: "equivalent" }));
+    expect(equivalence).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "equivalent" }),
+    );
     expect(calls).toBe(1);
   }).pipe(Effect.provide(layer));
 });
@@ -1331,7 +1362,9 @@ it.effect("asks proper subset directly, including unequal organism sets", () => 
       TaxonSet.of(TaxonName.make("A")),
     );
 
-    expect(properSubset).toEqual(relationCases.No.make({ relation: "proper-subset" }));
+    expect(properSubset).toEqual(
+      TaxonSetRelationJudgment.cases.No.make({ relation: "proper-subset" }),
+    );
     expect(calls).toBe(1);
   }).pipe(Effect.provide(layer));
 });
@@ -1394,7 +1427,7 @@ it.effect(
 
     return Effect.gen(function* () {
       const subset = yield* TaxonSet.isSubsetOf(left, right);
-      expect(subset).toEqual(relationCases.Yes.make({ relation: "subset" }));
+      expect(subset).toEqual(TaxonSetRelationJudgment.cases.Yes.make({ relation: "subset" }));
       expect(calls).toBe(1);
     }).pipe(Effect.provide(layer));
   },

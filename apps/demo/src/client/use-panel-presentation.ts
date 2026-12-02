@@ -272,6 +272,9 @@ const presentPublication = (state: Publication) => {
  * from feedback commit. Failures bypass delays; superseded successes are ignored.
  * Requests and timers are cancelled on unmount, independently of display history.
  * The intent and committed publication retain their requests, preserving hint context and retries.
+ * Report the initial result with its token, call feedbackCommitted when feedback
+ * commits, and call displayCommitted when a candidate commits to establish the
+ * comparison baseline.
  */
 export const usePanelPresentation = () => {
   const [state, dispatch] = useReducer(reducePublication, undefined, initialPublication);

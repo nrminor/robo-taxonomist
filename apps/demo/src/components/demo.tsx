@@ -36,6 +36,7 @@ const SuccessfulResults = ({
   const maybeSelection = useAtomValue(recordSelectionAtom);
   const recordId = Option.getOrUndefined(maybeSelection)?.recordId;
   const maybeRecord = Array.findFirst(records, (entry) => entry.id === recordId);
+
   useLayoutEffect(() => {
     onCommit(candidate);
   }, [candidate, onCommit]);

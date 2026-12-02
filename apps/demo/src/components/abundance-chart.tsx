@@ -143,6 +143,7 @@ const reducePresentation = (
 ): Presentation => {
   if ("findings" in update)
     return present(update.findings, update.animate, update.revision, current);
+
   const settled = current.rows.find((row) => row.composition.id === update.settledTargetId);
 
   if (settled === undefined || settledPhase(settled.phase) === settled.phase) return current;
@@ -258,6 +259,99 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
 
 const serverReducedMotion = () => true;
 
+const TargetRow = ({
+  row,
+  selectedId,
+  maximum,
+  hasSelection,
+  onSettled,
+}: {
+  readonly row: PresentedRow;
+  readonly selectedId: string | undefined;
+  readonly maximum: number;
+  readonly hasSelection: boolean;
+  readonly onSettled: (targetId: string) => void;
+}) => {
+  const { index, phase } = row;
+
+  const { target, active, contributes, judgment, judgmentStyle, label, detail, segments } =
+    describeRow(row, selectedId, maximum);
+
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger
+        render={<div role="img" />}
+        disabled={!active}
+        className={styles.row}
+        data-target-id={target.id}
+        data-active={active}
+        data-contributing={contributes}
+        data-phase={phase}
+        inert={!active}
+        aria-hidden={!active || undefined}
+        tabIndex={active ? 0 : -1}
+        aria-label={label}
+        style={{ transform: `translateY(calc(${index} * var(--target-row-height)))` }}
+        onTransitionEnd={(event) => {
+          if (settlesAppearance(event)) onSettled(target.id);
+        }}
+      >
+        <div className={styles.appearance}>
+          <div className={styles.targetLabel}>
+            <span className={styles.targetName}>{target.name}</span>
+            <span className={styles.rank}>
+              {target.rank}
+              {hasSelection && (
+                <>
+                  {" "}
+                  · <span style={judgmentStyle}>{judgment}</span>
+                </>
+              )}
+            </span>
+          </div>
+          <div className={styles.plot} data-plot="">
+            {ticks.map((tick) => (
+              <span key={tick} className={styles.gridLine} style={{ left: `${tick}%` }} />
+            ))}
+            <div className={styles.bar}>
+              {segments.map((segment) => (
+                <span
+                  key={segment.id}
+                  className={styles.segment}
+                  data-record-id={segment.id}
+                  data-contributing={segment.contributing}
+                  data-selected={segment.selected}
+                  data-separated={segment.separated}
+                  style={segment.style}
+                />
+              ))}
+            </div>
+          </div>
+          <span className={styles.value}>{Display.formatPercent(target.abundance / 100)}</span>
+        </div>
+      </Tooltip.Trigger>
+      {active && (
+        <Tooltip.Portal>
+          <Tooltip.Positioner
+            className={styles.positioner}
+            side="top"
+            align="end"
+            sideOffset={-2}
+            collisionBoundary="clipping-ancestors"
+            collisionPadding={{ top: 8, right: 0, bottom: 8, left: 0 }}
+            collisionAvoidance={{ side: "shift", align: "shift" }}
+          >
+            <Tooltip.Popup role="tooltip" className={styles.tooltip}>
+              <strong>{target.name}</strong>
+              {detail}
+            </Tooltip.Popup>
+          </Tooltip.Positioner>
+        </Tooltip.Portal>
+      )}
+    </Tooltip.Root>
+  );
+};
+
 /** Plot percentage-point compositions; revision identifies publications, animatePanels enables native transitions. */
 export const AbundanceChart = ({
   findings,
@@ -319,96 +413,16 @@ export const AbundanceChart = ({
             </span>
             <span />
           </div>
-          {presentation.rows.map((row) => {
-            const { index, phase } = row;
-
-            const {
-              target,
-              active,
-              contributes,
-              judgment,
-              judgmentStyle,
-              label,
-              detail,
-              segments,
-            } = describeRow(row, selectedId, presentation.maximum);
-
-            return (
-              <Tooltip.Root key={target.id}>
-                <Tooltip.Trigger
-                  render={<div role="img" />}
-                  disabled={!active}
-                  className={styles.row}
-                  data-target-id={target.id}
-                  data-active={active}
-                  data-contributing={contributes}
-                  data-phase={phase}
-                  inert={!active}
-                  aria-hidden={!active || undefined}
-                  tabIndex={active ? 0 : -1}
-                  aria-label={label}
-                  style={{ transform: `translateY(calc(${index} * var(--target-row-height)))` }}
-                  onTransitionEnd={(event) => {
-                    if (settlesAppearance(event)) dispatch({ settledTargetId: target.id });
-                  }}
-                >
-                  <div className={styles.appearance}>
-                    <div className={styles.targetLabel}>
-                      <span className={styles.targetName}>{target.name}</span>
-                      <span className={styles.rank}>
-                        {target.rank}
-                        {hasSelection && (
-                          <>
-                            {" "}
-                            · <span style={judgmentStyle}>{judgment}</span>
-                          </>
-                        )}
-                      </span>
-                    </div>
-                    <div className={styles.plot} data-plot="">
-                      {ticks.map((tick) => (
-                        <span key={tick} className={styles.gridLine} style={{ left: `${tick}%` }} />
-                      ))}
-                      <div className={styles.bar}>
-                        {segments.map((segment) => (
-                          <span
-                            key={segment.id}
-                            className={styles.segment}
-                            data-record-id={segment.id}
-                            data-contributing={segment.contributing}
-                            data-selected={segment.selected}
-                            data-separated={segment.separated}
-                            style={segment.style}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                    <span className={styles.value}>
-                      {Display.formatPercent(target.abundance / 100)}
-                    </span>
-                  </div>
-                </Tooltip.Trigger>
-                {active && (
-                  <Tooltip.Portal>
-                    <Tooltip.Positioner
-                      className={styles.positioner}
-                      side="top"
-                      align="end"
-                      sideOffset={-2}
-                      collisionBoundary="clipping-ancestors"
-                      collisionPadding={{ top: 8, right: 0, bottom: 8, left: 0 }}
-                      collisionAvoidance={{ side: "shift", align: "shift" }}
-                    >
-                      <Tooltip.Popup role="tooltip" className={styles.tooltip}>
-                        <strong>{target.name}</strong>
-                        {detail}
-                      </Tooltip.Popup>
-                    </Tooltip.Positioner>
-                  </Tooltip.Portal>
-                )}
-              </Tooltip.Root>
-            );
-          })}
+          {presentation.rows.map((row) => (
+            <TargetRow
+              key={row.composition.id}
+              row={row}
+              selectedId={selectedId}
+              maximum={presentation.maximum}
+              hasSelection={hasSelection}
+              onSettled={(targetId) => dispatch({ settledTargetId: targetId })}
+            />
+          ))}
         </div>
       </Tooltip.Provider>
       <figcaption className={styles.footer}>

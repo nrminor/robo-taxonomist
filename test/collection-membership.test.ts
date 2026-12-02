@@ -30,8 +30,6 @@ import {
 } from "../src/index.ts";
 import * as TestJson from "./Json.ts";
 
-const membershipCases = CollectionMembershipJudgment.cases;
-
 const namedTargetNode = Schema.TaggedStruct("Taxon", {
   record: Schema.Struct({ scientificName: Schema.String }),
 });
@@ -216,7 +214,7 @@ it.effect(
         execution: CollectionExecution.make({ batchSize: 2, concurrency: 1 }),
       });
 
-      expect(membership).toEqual(membershipCases.No.make({ quantifier: "all" }));
+      expect(membership).toEqual(CollectionMembershipJudgment.cases.No.make({ quantifier: "all" }));
       expect(calls).toBe(1);
     }).pipe(Effect.provide(layer));
   },
@@ -319,7 +317,7 @@ it.effect.each([
         TaxonName.make("Quercus"),
       );
 
-      expect(membership).toEqual(membershipCases[tag].make({ quantifier }));
+      expect(membership).toEqual(CollectionMembershipJudgment.cases[tag].make({ quantifier }));
     }).pipe(Effect.provide(layer));
   },
 );
@@ -350,7 +348,7 @@ it.effect("snapshots original record occurrences before consuming later quantifi
       execution: CollectionExecution.make({ batchSize: 1, concurrency: 1 }),
     });
 
-    expect(membership).toEqual(membershipCases.Yes.make({ quantifier: "all" }));
+    expect(membership).toEqual(CollectionMembershipJudgment.cases.Yes.make({ quantifier: "all" }));
     expect(facts).toEqual([
       expect.stringContaining('Record label: "first"'),
       expect.stringContaining('Record label: "original second"'),
@@ -492,7 +490,9 @@ it.effect(
         { execution: CollectionExecution.make({ batchSize: 1, concurrency: 1 }) },
       );
 
-      expect(membership).toEqual(membershipCases.Yes.make({ quantifier: "any" }));
+      expect(membership).toEqual(
+        CollectionMembershipJudgment.cases.Yes.make({ quantifier: "any" }),
+      );
       expect(calls).toBe(1);
     }).pipe(Effect.provide(layer));
   },
@@ -552,8 +552,11 @@ it.effect.each(quantifiers)(
     );
 
     return Effect.gen(function* () {
-      const withoutRecords = membershipCases[quantifier === "any" ? "No" : "Yes"];
-      const withoutTarget = membershipCases[quantifier === "none" ? "Yes" : "No"];
+      const withoutRecords =
+        CollectionMembershipJudgment.cases[quantifier === "any" ? "No" : "Yes"];
+
+      const withoutTarget =
+        CollectionMembershipJudgment.cases[quantifier === "none" ? "Yes" : "No"];
 
       const emptyRecords = yield* operation([], target);
       expect(emptyRecords).toEqual(withoutRecords.make({ quantifier }));
@@ -822,7 +825,7 @@ it.effect.each(quantifiers)(
       yield* Deferred.succeed(releaseFirst, undefined);
       const result: CollectionMembershipJudgment = yield* Fiber.join(fiber);
 
-      const expectedCase = membershipCases[quantifier === "any" ? "Yes" : "No"];
+      const expectedCase = CollectionMembershipJudgment.cases[quantifier === "any" ? "Yes" : "No"];
 
       expect(result).toEqual(expectedCase.make({ quantifier }));
       expect(calls).toBe(2);
@@ -855,7 +858,9 @@ it.effect.each(quantifiers)(
         execution: CollectionExecution.make({ batchSize: 1, concurrency: 1 }),
       });
 
-      expect(membership).toEqual(membershipCases.Undetermined.make({ quantifier }));
+      expect(membership).toEqual(
+        CollectionMembershipJudgment.cases.Undetermined.make({ quantifier }),
+      );
       expect(calls).toBe(4);
     }).pipe(Effect.provide(layer));
   },
@@ -1253,7 +1258,7 @@ for (const [quantifier, operation] of quantifiers) {
       label: "undetermined",
       probabilities: { member: 0.9, notMember: 0, mixed: 0, undetermined: 0.1, multipleTarget0: 0 },
       options: {},
-      expectedCase: membershipCases[quantifier === "none" ? "No" : "Yes"],
+      expectedCase: CollectionMembershipJudgment.cases[quantifier === "none" ? "No" : "Yes"],
     },
     {
       behavior: "includes clarification in the pooled non-membership margin",
@@ -1266,7 +1271,7 @@ for (const [quantifier, operation] of quantifiers) {
         multipleTarget0: 0.4,
       },
       options: { policy: AcceptancePolicy.make({ minimumSupport: 0.6, minimumMargin: 0.3 }) },
-      expectedCase: membershipCases.Undetermined,
+      expectedCase: CollectionMembershipJudgment.cases.Undetermined,
     },
     {
       behavior: "includes uncertainty in the pooled non-membership margin",
@@ -1279,7 +1284,7 @@ for (const [quantifier, operation] of quantifiers) {
         multipleTarget0: 0,
       },
       options: { policy: AcceptancePolicy.make({ minimumSupport: 0.6, minimumMargin: 0.3 }) },
-      expectedCase: membershipCases.Undetermined,
+      expectedCase: CollectionMembershipJudgment.cases.Undetermined,
     },
   ])(`${quantifier} $behavior`, ({ label, probabilities, options, expectedCase }) =>
     Effect.gen(function* () {
@@ -1330,7 +1335,9 @@ it.effect("keeps a quantified membership and later clarification tie unresolved"
       policy: AcceptancePolicy.make({ minimumSupport: 0, minimumMargin: 0 }),
     });
 
-    expect(result).toEqual(membershipCases.Undetermined.make({ quantifier: "any" }));
+    expect(result).toEqual(
+      CollectionMembershipJudgment.cases.Undetermined.make({ quantifier: "any" }),
+    );
   }).pipe(Effect.provide(layer));
 });
 
@@ -1367,7 +1374,10 @@ it.effect("retains the original late clarification leader at quantified policy b
       policy: AcceptancePolicy.make({ minimumSupport: 0.6, minimumMargin: 0.3 }),
     });
 
-    const expected = membershipCases.MultipleTaxaInTarget.make({ quantifier: "any", target: b });
+    const expected = CollectionMembershipJudgment.cases.MultipleTaxaInTarget.make({
+      quantifier: "any",
+      target: b,
+    });
 
     expect(result).toEqual(expected);
 
@@ -1398,7 +1408,7 @@ it.effect.each(quantifiers)(
         execution: CollectionExecution.make({ batchSize: 1, concurrency: 1 }),
       });
 
-      const expected = membershipCases.MultipleTaxaInTarget.make({
+      const expected = CollectionMembershipJudgment.cases.MultipleTaxaInTarget.make({
         quantifier,
         target: TaxonSet.of(target),
       });
@@ -1449,7 +1459,7 @@ it.effect.each(quantifiers)(
         execution: CollectionExecution.make({ batchSize: 1, concurrency: 1 }),
       });
 
-      const expectedCase = membershipCases[quantifier === "any" ? "Yes" : "No"];
+      const expectedCase = CollectionMembershipJudgment.cases[quantifier === "any" ? "Yes" : "No"];
 
       expect(membership).toEqual(expectedCase.make({ quantifier }));
       expect(calls).toBe(2);
@@ -1698,7 +1708,9 @@ it.effect("does not turn nonliteral empty expressions into collection shortcuts"
     const partition = yield* Taxonomy.partitionRecordsByMembership([records[0]], expression);
     expect(partition.Undetermined).toEqual([records[0]]);
     const membership = yield* Taxonomy.anyRecordBelongsTo([records[0]], expression);
-    expect(membership).toEqual(membershipCases.Undetermined.make({ quantifier: "any" }));
+    expect(membership).toEqual(
+      CollectionMembershipJudgment.cases.Undetermined.make({ quantifier: "any" }),
+    );
     expect(calls).toBe(2);
   }).pipe(Effect.provide(layer));
 });
@@ -1762,16 +1774,48 @@ it.each([0, -1, 1.5, Infinity, NaN])("rejects invalid collection execution bound
 });
 
 it.effect.each([
-  ["all", ["member", "member"], membershipCases.Yes.make({ quantifier: "all" })],
-  ["all", ["member", "notMember"], membershipCases.No.make({ quantifier: "all" })],
-  ["all", ["member", "mixed"], membershipCases.No.make({ quantifier: "all" })],
-  ["all", ["undetermined", "member"], membershipCases.Undetermined.make({ quantifier: "all" })],
-  ["any", ["notMember", "mixed"], membershipCases.No.make({ quantifier: "any" })],
-  ["any", ["undetermined", "member"], membershipCases.Yes.make({ quantifier: "any" })],
-  ["any", ["mixed", "undetermined"], membershipCases.Undetermined.make({ quantifier: "any" })],
-  ["none", ["mixed", "notMember"], membershipCases.Yes.make({ quantifier: "none" })],
-  ["none", ["undetermined", "member"], membershipCases.No.make({ quantifier: "none" })],
-  ["none", ["undetermined", "mixed"], membershipCases.Undetermined.make({ quantifier: "none" })],
+  ["all", ["member", "member"], CollectionMembershipJudgment.cases.Yes.make({ quantifier: "all" })],
+  [
+    "all",
+    ["member", "notMember"],
+    CollectionMembershipJudgment.cases.No.make({ quantifier: "all" }),
+  ],
+  ["all", ["member", "mixed"], CollectionMembershipJudgment.cases.No.make({ quantifier: "all" })],
+  [
+    "all",
+    ["undetermined", "member"],
+    CollectionMembershipJudgment.cases.Undetermined.make({ quantifier: "all" }),
+  ],
+  [
+    "any",
+    ["notMember", "mixed"],
+    CollectionMembershipJudgment.cases.No.make({ quantifier: "any" }),
+  ],
+  [
+    "any",
+    ["undetermined", "member"],
+    CollectionMembershipJudgment.cases.Yes.make({ quantifier: "any" }),
+  ],
+  [
+    "any",
+    ["mixed", "undetermined"],
+    CollectionMembershipJudgment.cases.Undetermined.make({ quantifier: "any" }),
+  ],
+  [
+    "none",
+    ["mixed", "notMember"],
+    CollectionMembershipJudgment.cases.Yes.make({ quantifier: "none" }),
+  ],
+  [
+    "none",
+    ["undetermined", "member"],
+    CollectionMembershipJudgment.cases.No.make({ quantifier: "none" }),
+  ],
+  [
+    "none",
+    ["undetermined", "mixed"],
+    CollectionMembershipJudgment.cases.Undetermined.make({ quantifier: "none" }),
+  ],
 ] as const)("maps %s whole-record fixture %s", ([quantifier, labels, expected]) => {
   const [, operation] = Array.findFirst(quantifiers, ([kind]) => kind === quantifier).pipe(
     Option.getOrThrow,
@@ -1796,12 +1840,15 @@ for (const [quantifier, operation] of quantifiers) {
     [
       "decisive before diagnosis",
       ["undetermined", decisive, "multipleTarget0"],
-      membershipCases[quantifier === "any" ? "Yes" : "No"].make({ quantifier }),
+      CollectionMembershipJudgment.cases[quantifier === "any" ? "Yes" : "No"].make({ quantifier }),
     ],
     [
       "diagnosis before decisive",
       ["undetermined", "multipleTarget0", decisive],
-      membershipCases.MultipleTaxaInTarget.make({ quantifier, target: TaxonSet.of(target) }),
+      CollectionMembershipJudgment.cases.MultipleTaxaInTarget.make({
+        quantifier,
+        target: TaxonSet.of(target),
+      }),
     ],
   ] as const)(`scans ${quantifier} in record order: %s`, ([_case, labels, expected]) =>
     Effect.gen(function* () {

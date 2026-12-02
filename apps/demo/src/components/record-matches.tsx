@@ -7,7 +7,7 @@ import * as Display from "../lib/display.ts";
 import { RecordInspector } from "./record-inspector.tsx";
 import styles from "./record-matches.module.css";
 
-/** Browse published findings, preserving focus and local scroll when selecting or clearing. */
+/** Browse published findings; example selection scrolls locally, and clearing returns focus to the selected record. */
 export const RecordMatches = ({ findings }: { readonly findings: Display.PanelFindings }) => {
   const maybeSelection = useAtomValue(recordSelectionAtom);
   const setSelection = useAtomSet(recordSelectionAtom);

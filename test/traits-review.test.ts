@@ -190,10 +190,12 @@ it.effect(
       expect(String(tooLarge)).toContain("second-rule");
       expect(requests).toHaveLength(0);
 
+      const reason = new AiError.UnknownError({ description: "fixture failure" });
+
       const failure = AiError.make({
         module: "TestProvider",
         method: "decide",
-        reason: new AiError.UnknownError({ description: "fixture failure" }),
+        reason,
       });
 
       let calls = 0;
