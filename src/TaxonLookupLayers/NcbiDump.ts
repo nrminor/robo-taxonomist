@@ -1,7 +1,9 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as MutableHashMap from "effect/MutableHashMap";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
@@ -110,24 +112,24 @@ const readRows = <A, E>(
 };
 
 const checkParents = (
-  nodes: ReadonlyMap<string, Node>,
+  nodes: MutableHashMap.MutableHashMap<string, Node>,
 ): Result.Result<void, typeof Errors.NcbiDumpIssue.Type> => {
-  const root = nodes.get(rootId);
+  const maybeRoot = MutableHashMap.get(nodes, rootId);
   const issues = Errors.NcbiDumpIssue.cases;
 
-  if (root === undefined) {
+  if (Option.isNone(maybeRoot)) {
     const issue = issues.InvalidRoot.make({});
 
     return Result.fail(issue);
   }
 
-  if (root.parent !== rootId) {
-    const issue = issues.InvalidRoot.make({ parentId: root.parent });
+  if (maybeRoot.value.parent !== rootId) {
+    const issue = issues.InvalidRoot.make({ parentId: maybeRoot.value.parent });
 
     return Result.fail(issue);
   }
 
-  root.parentCheck = "verified";
+  maybeRoot.value.parentCheck = "verified";
 
   for (const [id, node] of nodes) {
     let currentId = id;
@@ -142,9 +144,9 @@ const checkParents = (
       }
 
       const parentId = current.parent;
-      const parent = nodes.get(parentId);
+      const maybeParent = MutableHashMap.get(nodes, parentId);
 
-      if (parent === undefined) {
+      if (Option.isNone(maybeParent)) {
         const issue = issues.MissingTaxonParent.make({ id: currentId, parentId });
 
         return Result.fail(issue);
@@ -152,14 +154,14 @@ const checkParents = (
 
       current.parentCheck = "visiting";
       currentId = parentId;
-      current = parent;
+      current = maybeParent.value;
     }
 
-    let ancestor: Node | undefined = node;
+    let maybeAncestor = Option.some(node);
 
-    while (ancestor?.parentCheck === "visiting") {
-      ancestor.parentCheck = "verified";
-      ancestor = nodes.get(ancestor.parent);
+    while (Option.isSome(maybeAncestor) && maybeAncestor.value.parentCheck === "visiting") {
+      maybeAncestor.value.parentCheck = "verified";
+      maybeAncestor = MutableHashMap.get(nodes, maybeAncestor.value.parent);
     }
   }
 
@@ -175,10 +177,10 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
   const path = yield* Path.Path;
   const { directory, ...release } = configured;
   const source = TaxonSource.cases.Snapshot.make({ taxonomy: "ncbi", ...release });
-  const nodes = new Map<string, Node>();
-  const merges = new Map<string, string>();
+  const nodes = MutableHashMap.empty<string, Node>();
+  const merges = MutableHashMap.empty<string, string>();
   const deletions = new Set<string>();
-  const names = new Map<TaxonName, RecordedName[]>();
+  const names = MutableHashMap.empty<TaxonName, RecordedName[]>();
 
   const nodesPath = path.join(directory, "nodes.dmp");
   yield* readRows(
@@ -186,7 +188,7 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
     nodesPath,
     decodeNode,
     ([id, parent, rank], line) => {
-      if (nodes.has(id)) {
+      if (MutableHashMap.has(nodes, id)) {
         const reason = Errors.NcbiDumpIssue.cases.DuplicateTaxonNode.make({
           id,
           path: nodesPath,
@@ -198,7 +200,7 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
         return Result.fail(error);
       }
 
-      nodes.set(id, { parent, rank });
+      MutableHashMap.set(nodes, id, { parent, rank });
 
       return Result.void;
     },
@@ -207,9 +209,9 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
 
   const namesPath = path.join(directory, "names.dmp");
   yield* readRows(fs, namesPath, decodeName, ([id, name, , nameClass], line) => {
-    const node = nodes.get(id);
+    const maybeNode = MutableHashMap.get(nodes, id);
 
-    if (node === undefined) {
+    if (Option.isNone(maybeNode)) {
       const reason = Errors.NcbiDumpIssue.cases.NameWithoutTaxon.make({
         id,
         path: namesPath,
@@ -222,7 +224,7 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
     }
 
     if (nameClass === "scientific name") {
-      if (node.scientificName !== undefined) {
+      if (maybeNode.value.scientificName !== undefined) {
         const reason = Errors.NcbiDumpIssue.cases.ScientificNameCount.make({
           id,
           count: 2,
@@ -235,7 +237,7 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
         return Result.fail(error);
       }
 
-      node.scientificName = name;
+      maybeNode.value.scientificName = name;
     }
 
     if (
@@ -247,22 +249,22 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
     }
 
     const match = { id, nameClass };
-    const existing = names.get(name);
+    const maybeExisting = MutableHashMap.get(names, name);
 
-    if (existing === undefined) names.set(name, [match]);
-    else existing.push(match);
+    if (Option.isNone(maybeExisting)) MutableHashMap.set(names, name, [match]);
+    else maybeExisting.value.push(match);
 
     return Result.void;
   });
 
   const mergesPath = path.join(directory, "merged.dmp");
   yield* readRows(fs, mergesPath, decodeMerge, ([id, target], line) => {
-    const first = merges.get(id);
+    const maybeFirst = MutableHashMap.get(merges, id);
 
-    if (first !== undefined && first !== target) {
+    if (Option.isSome(maybeFirst) && maybeFirst.value !== target) {
       const reason = Errors.NcbiDumpIssue.cases.ConflictingMergeTargets.make({
         id,
-        first,
+        first: maybeFirst.value,
         second: target,
         path: mergesPath,
         line,
@@ -273,7 +275,7 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
       return Result.fail(error);
     }
 
-    merges.set(id, target);
+    MutableHashMap.set(merges, id, target);
 
     return Result.void;
   });
@@ -292,7 +294,7 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
   }
 
   for (const [id, targetId] of merges) {
-    if (nodes.has(id)) {
+    if (MutableHashMap.has(nodes, id)) {
       const reason = Errors.NcbiDumpIssue.cases.ConflictingTaxonStatus.make({
         id,
         existing: "current",
@@ -302,7 +304,7 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
       return yield* new Errors.InconsistentNcbiDump({ ...configured, reason });
     }
 
-    if (!nodes.has(targetId)) {
+    if (!MutableHashMap.has(nodes, targetId)) {
       const reason = Errors.NcbiDumpIssue.cases.MissingMergeTarget.make({ id, targetId });
 
       return yield* new Errors.InconsistentNcbiDump({ ...configured, reason });
@@ -312,9 +314,9 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
   for (const id of deletions) {
     let existing: "current" | "merged" | undefined;
 
-    if (nodes.has(id)) {
+    if (MutableHashMap.has(nodes, id)) {
       existing = "current";
-    } else if (merges.has(id)) {
+    } else if (MutableHashMap.has(merges, id)) {
       existing = "merged";
     } else {
       existing = undefined;
@@ -345,10 +347,11 @@ const openDump = Effect.fnUntraced(function* (options: DumpOptions) {
 
   return {
     source,
-    node: (id: string) => nodes.get(id),
-    replacement: (id: string) => merges.get(id),
+    node: (id: string) => Option.getOrUndefined(MutableHashMap.get(nodes, id)),
+    replacement: (id: string) => Option.getOrUndefined(MutableHashMap.get(merges, id)),
     isDeleted: (id: string) => deletions.has(id),
-    names: (name: TaxonName): readonly RecordedName[] => names.get(name) ?? [],
+    names: (name: TaxonName): readonly RecordedName[] =>
+      Option.getOrElse(MutableHashMap.get(names, name), () => []),
   };
 });
 

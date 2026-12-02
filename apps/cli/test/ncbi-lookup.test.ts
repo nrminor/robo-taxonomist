@@ -273,3 +273,61 @@ it.effect("rejects a name for a missing node even when it is not a scientific na
     expect(issue).toMatchObject({ id: "99", line: 4 });
   }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.effect("reports a parent cycle before a deferred merge conflict", () =>
+  Effect.gen(function* () {
+    const directory = yield* writeDump({
+      ...files,
+      "nodes.dmp": row("1", "1", "no rank") + row("2", "3", "genus") + row("3", "2", "species"),
+      "merged.dmp": row("2", "3"),
+    });
+
+    const failure = yield* TaxonLookup.use((taxonomy) => taxonomy.byId(ncbiId("2"))).pipe(
+      Effect.provide(lookup(directory)),
+      Effect.flip,
+    );
+
+    const issue = dumpIssueOf(failure);
+
+    expect(issue).toSatisfy(Errors.NcbiDumpIssue.guards.ParentCycle);
+    expect(issue).toMatchObject({ id: "2" });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("reports contradictory merge rows before validating a parent cycle", () =>
+  Effect.gen(function* () {
+    const directory = yield* writeDump({
+      ...files,
+      "nodes.dmp": row("1", "1", "no rank") + row("2", "3", "genus") + row("3", "2", "species"),
+      "merged.dmp": row("8", "2") + row("8", "3"),
+    });
+
+    const failure = yield* TaxonLookup.use((taxonomy) => taxonomy.byId(ncbiId("8"))).pipe(
+      Effect.provide(lookup(directory)),
+      Effect.flip,
+    );
+
+    const issue = dumpIssueOf(failure);
+
+    expect(issue).toSatisfy(Errors.NcbiDumpIssue.guards.ConflictingMergeTargets);
+    expect(issue).toMatchObject({ id: "8", first: "2", second: "3", line: 2 });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("reports malformed deletion input before a deferred merge error", () =>
+  Effect.gen(function* () {
+    const directory = yield* writeDump({
+      ...files,
+      "merged.dmp": row("8", "30"),
+      "delnodes.dmp": "malformed\n",
+    });
+
+    const failure = yield* TaxonLookup.use((taxonomy) => taxonomy.byId(ncbiId("8"))).pipe(
+      Effect.provide(lookup(directory)),
+      Effect.flip,
+    );
+
+    expect(failure).toBeInstanceOf(Errors.InvalidTaxonSnapshot);
+    expect(failure).toMatchObject({ path: `${directory}/delnodes.dmp`, line: 1 });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
