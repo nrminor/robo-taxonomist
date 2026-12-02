@@ -28,6 +28,7 @@
     "anti-slop/no-unsafe-dictionary-type": "error",
     "anti-slop/no-widen-then-assert": "error",
     "anti-slop/prefer-effect-match": "error",
+    "anti-slop/require-bound-call-inputs": "error",
     "anti-slop/require-cause-when-narrowing": "error",
     "anti-slop/require-named-adapter-constructor": "error",
     "anti-slop/require-readable-spacing": "error",

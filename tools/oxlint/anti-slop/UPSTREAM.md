@@ -5,3 +5,5 @@ The `rules/`, `shared/`, `effect/`, and `vendor/eslint-stylistic/` files come fr
 The TypeScript files use the repository's formatter. The local `index.ts` registers selected rules without the upstream changed-lines wrapper, installers, hooks, integrity runner, or model backends. Rule scope and severity are set in the repository's `.oxlintrc.json`. When updating, compare the incoming rule and its tests with the recorded revision rather than replacing the local plugin with the upstream preset.
 
 `require-named-adapter-constructor` and its tests are local. Unlike upstream's `require-service-make-layer`, it checks the constructor expression at `Layer.effect`, not the service class. It requires a named reference or factory call; it does not trace ownership across files.
+
+The vendored `padding-line-between-statements.ts` binds a selector and its new set before registering them, preserving upstream evaluation order while satisfying the local call-input rule.

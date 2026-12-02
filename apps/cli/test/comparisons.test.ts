@@ -83,13 +83,12 @@ const invoke = Effect.fn("ComparisonTest.invoke")(function* (
       requests.push(body);
       const responseBody = yield* TestJson.encode(options.reply ?? identityReply);
 
-      return HttpClientResponse.fromWeb(
-        request,
-        new Response(responseBody, {
-          status: options.status ?? 200,
-          headers: { "content-type": "application/json" },
-        }),
-      );
+      const response = new Response(responseBody, {
+        status: options.status ?? 200,
+        headers: { "content-type": "application/json" },
+      });
+
+      return HttpClientResponse.fromWeb(request, response);
     }).pipe(Effect.orDie),
   );
 

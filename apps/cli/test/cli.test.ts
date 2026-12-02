@@ -14,11 +14,13 @@ const run = Effect.fn("CliTest.run")(
   function* (args: readonly string[], entry = "src/main.ts", stdin?: string) {
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
+    const stdinBytes = stdin === undefined ? undefined : new TextEncoder().encode(stdin);
+
     const child = yield* spawner.spawn(
       ChildProcess.make(execPath, [entry, ...args], {
         env: { NO_COLOR: "1" },
         extendEnv: false,
-        stdin: stdin === undefined ? "ignore" : Stream.succeed(new TextEncoder().encode(stdin)),
+        stdin: stdinBytes === undefined ? "ignore" : Stream.succeed(stdinBytes),
       }),
     );
 

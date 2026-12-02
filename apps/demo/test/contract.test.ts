@@ -96,7 +96,11 @@ it("retains all 19 upstream failure categories while allowlisting their fields",
       http: { response },
     }),
     new AiError.ContentPolicyError({ description: secret }),
-    new AiError.InvalidRequestError({ description: secret, parameter: secret, constraint: secret }),
+    new AiError.InvalidRequestError({
+      description: secret,
+      parameter: secret,
+      constraint: secret,
+    }),
     new AiError.InternalProviderError({ description: secret }),
     new AiError.InvalidResponseError({
       description: secret,
@@ -122,16 +126,19 @@ it("retains all 19 upstream failure categories while allowlisting their fields",
       description: secret,
     }),
     new AiError.ToolConfigurationError({ toolName: secret, description: secret }),
-    new AiError.ToolkitRequiredError({ pendingApprovals: [secret], description: secret }),
+    new AiError.ToolkitRequiredError({
+      pendingApprovals: [secret],
+      description: secret,
+    }),
     new AiError.InvalidUserInputError({ description: secret }),
   ];
 
-  expect(new Set(reasons.map((reason) => reason._tag)).size).toBe(19);
+  const reasonTags = new Set(reasons.map((reason) => reason._tag));
+  expect(reasonTags.size).toBe(19);
 
   for (const reason of reasons) {
-    const failure = publicModelFailure(
-      new AiError.AiError({ module: secret, method: secret, reason }),
-    );
+    const error = new AiError.AiError({ module: secret, method: secret, reason });
+    const failure = publicModelFailure(error);
 
     expect(failure).toSatisfy(ClassificationFailure.guards.ModelFailure);
 
@@ -166,15 +173,17 @@ it("retains all 19 upstream failure categories while allowlisting their fields",
 it("redacts invalid provider responses while preserving their category and non-retryability", () => {
   const secret = "SECRET provider response";
 
+  const reason = new AiError.InvalidResponseError({
+    description: secret,
+    metadata: { secret },
+    http: { response: { status: 200, headers: { secret } }, body: secret },
+  });
+
   const failure = publicModelFailure(
     AiError.make({
       module: secret,
       method: secret,
-      reason: new AiError.InvalidResponseError({
-        description: secret,
-        metadata: { secret },
-        http: { response: { status: 200, headers: { secret } }, body: secret },
-      }),
+      reason,
     }),
   );
 
@@ -208,13 +217,15 @@ it("rejects invalid retry delays and malformed failure bodies at the boundary", 
 });
 
 it("projects retry guidance without leaking provider descriptions or causes", () => {
+  const reason = new AiError.RateLimitError({
+    metadata: { body: "SECRET provider body" },
+    retryAfter: Duration.seconds(2),
+  });
+
   const error = new AiError.AiError({
     module: "secret module",
     method: "secret method",
-    reason: new AiError.RateLimitError({
-      metadata: { body: "SECRET provider body" },
-      retryAfter: Duration.seconds(2),
-    }),
+    reason,
   });
 
   const failure = publicModelFailure(error);
@@ -249,10 +260,12 @@ it.each([
 });
 
 it("does not disguise a mixed defect as a retryable model failure", () => {
+  const reason = new AiError.RateLimitError({});
+
   const error = new AiError.AiError({
     module: "SECRET module",
     method: "decide",
-    reason: new AiError.RateLimitError({}),
+    reason,
   });
 
   const cause = Cause.combine(Cause.fail(error), Cause.die("SECRET defect"));
@@ -262,12 +275,17 @@ it("does not disguise a mixed defect as a retryable model failure", () => {
 });
 
 it("preserves known failures alongside interruption and hides unknown typed errors", () => {
-  const failure = ClassificationFailure.cases.ConfigurationFailure.make({ requestId: "demo-42" });
+  const failure = ClassificationFailure.cases.ConfigurationFailure.make({
+    requestId: "demo-42",
+  });
+
+  const reason = new AiError.RateLimitError({});
 
   const modelError = new AiError.AiError({
     module: "fixture",
     method: "decide",
-    reason: new AiError.RateLimitError({}),
+
+    reason,
   });
 
   expect(publicCauseFailure(Cause.combine(Cause.fail(failure), Cause.interrupt(1)))).toEqual(
@@ -288,10 +306,12 @@ it("preserves known failures alongside interruption and hides unknown typed erro
 
 it("omits unusable provider retry guidance but retains an immediate retry", () => {
   for (const retryAfter of [undefined, Duration.millis(-1), Duration.infinity]) {
+    const reason = new AiError.RateLimitError({ retryAfter });
+
     const error = new AiError.AiError({
       module: "fixture",
       method: "decide",
-      reason: new AiError.RateLimitError({ retryAfter }),
+      reason,
     });
 
     const failure = publicModelFailure(error);
@@ -304,10 +324,13 @@ it("omits unusable provider retry guidance but retains an immediate retry", () =
     );
   }
 
+  const reason = new AiError.RateLimitError({ retryAfter: Duration.zero });
+
   const error = new AiError.AiError({
     module: "fixture",
     method: "decide",
-    reason: new AiError.RateLimitError({ retryAfter: Duration.zero }),
+
+    reason,
   });
 
   const failure = publicModelFailure(error);

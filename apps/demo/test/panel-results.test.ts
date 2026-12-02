@@ -159,8 +159,14 @@ it.effect("rejects replies that omit, repeat, or change a record or target", () 
 
     const invalid = [
       { ...response, rows: response.rows.slice(1) },
-      { ...response, rows: [...response.rows.slice(0, 1), ...response.rows.slice(0, -1)] },
-      { ...response, rows: response.rows.map((row) => ({ ...row, recordId: "unknown-record" })) },
+      {
+        ...response,
+        rows: [...response.rows.slice(0, 1), ...response.rows.slice(0, -1)],
+      },
+      {
+        ...response,
+        rows: response.rows.map((row) => ({ ...row, recordId: "unknown-record" })),
+      },
       {
         ...response,
         rows: response.rows.map((row) => ({ ...row, matches: row.matches.slice(1) })),
@@ -169,7 +175,10 @@ it.effect("rejects replies that omit, repeat, or change a record or target", () 
         ...response,
         rows: response.rows.map((row) => ({
           ...row,
-          matches: row.matches.map((match) => ({ ...match, targetId: "unknown-target" })),
+          matches: row.matches.map((match) => ({
+            ...match,
+            targetId: "unknown-target",
+          })),
         })),
       },
     ];
@@ -231,9 +240,27 @@ it.effect(
 it.effect("excludes split support from abundance while retaining an accepted relationship", () => {
   const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
   let batch = 0;
-  const split = { sameTaxon: 0.49, withinTaxon: 0.49, noMatch: 0.01, undetermined: 0.01 };
-  const strong = { sameTaxon: 0.01, withinTaxon: 0.96, noMatch: 0.02, undetermined: 0.01 };
-  const negative = { sameTaxon: 0.01, withinTaxon: 0.01, noMatch: 0.95, undetermined: 0.03 };
+
+  const split = {
+    sameTaxon: 0.49,
+    withinTaxon: 0.49,
+    noMatch: 0.01,
+    undetermined: 0.01,
+  };
+
+  const strong = {
+    sameTaxon: 0.01,
+    withinTaxon: 0.96,
+    noMatch: 0.02,
+    undetermined: 0.01,
+  };
+
+  const negative = {
+    sameTaxon: 0.01,
+    withinTaxon: 0.01,
+    noMatch: 0.95,
+    undetermined: 0.03,
+  };
 
   const model = Layer.effect(
     DecisionModel.DecisionModel,
@@ -244,9 +271,17 @@ it.effect("excludes split support from abundance while retaining an accepted rel
         return Effect.succeed({
           answers: Record.map(decisions, (_, key) => {
             if (first && key === "r0t0") {
-              return Classify({ label: "sameTaxon", probabilities: split, confidence: 0.7 });
+              return Classify({
+                label: "sameTaxon",
+                probabilities: split,
+                confidence: 0.7,
+              });
             } else if (first && key === "r0t1") {
-              return Classify({ label: "withinTaxon", probabilities: strong, confidence: 0.8 });
+              return Classify({
+                label: "withinTaxon",
+                probabilities: strong,
+                confidence: 0.8,
+              });
             } else {
               return Classify({ label: "noMatch", probabilities: negative });
             }
@@ -296,7 +331,8 @@ it.effect("excludes split support from abundance while retaining an accepted rel
       (target) => target.id === "lactobacillaceae",
     ).pipe(Option.getOrThrow);
 
-    expect(finding.acceptedTargets).toEqual(new Set([strongMatch.targetId]));
+    const acceptedTargets = new Set([strongMatch.targetId]);
+    expect(finding.acceptedTargets).toEqual(acceptedTargets);
     expect(fungi.abundance).toBe(0);
     expect(lactobacillaceae.abundance).toBeCloseTo(14);
   }).pipe(Effect.provide(PanelResults.layerNoDeps.pipe(Layer.provide(model))));
@@ -435,10 +471,13 @@ it.effect(
       const calls = yield* Ref.make(0);
       const failNext = yield* Ref.make(false);
 
+      const reason = new AiError.RateLimitError({});
+
       const original = new AiError.AiError({
         module: "fixture",
         method: "decide",
-        reason: new AiError.RateLimitError({}),
+
+        reason,
       });
 
       const model = observedFixture(
@@ -475,10 +514,13 @@ it.effect("does not retain failures and permits an explicit same-panel retry", (
     const calls = yield* Ref.make(0);
     const failNext = yield* Ref.make(true);
 
+    const reason = new AiError.RateLimitError({});
+
     const original = new AiError.AiError({
       module: "fixture",
       method: "decide",
-      reason: new AiError.RateLimitError({}),
+
+      reason,
     });
 
     const model = observedFixture(

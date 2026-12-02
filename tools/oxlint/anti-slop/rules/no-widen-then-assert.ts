@@ -311,12 +311,9 @@ function knownValueEvidence(
     return null;
   }
 
-  return knownValueEvidence(
-    declarator.init,
-    scopes,
-    boundary,
-    new Set([...visitedVariables, variable]),
-  );
+  const nextVisitedVariables = new Set([...visitedVariables, variable]);
+
+  return knownValueEvidence(declarator.init, scopes, boundary, nextVisitedVariables);
 }
 
 function widenedBinding(
@@ -358,7 +355,8 @@ function widenedBinding(
       ? assertedExpression(initializerAssertion)
       : declarator.init;
 
-  const evidence = knownValueEvidence(originalExpression, scopes, boundary, new Set([variable]));
+  const visitedVariables = new Set([variable]);
+  const evidence = knownValueEvidence(originalExpression, scopes, boundary, visitedVariables);
 
   return evidence === null ? null : { broadKind, evidence, declaredAt: declarator.end, boundary };
 }

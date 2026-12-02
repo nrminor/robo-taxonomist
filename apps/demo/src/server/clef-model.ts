@@ -117,12 +117,15 @@ export class ClefRequestCause extends Context.Service<
   Cause.Cause<Schema.SchemaError | HttpBody.HttpBodyError>
 >()("demo/ClefRequestCause") {}
 
-const invalidRequest = (description: string) =>
-  AiError.make({
+const invalidRequest = (description: string) => {
+  const reason = new AiError.InvalidRequestError({ description });
+
+  return AiError.make({
     module: "ClefModel",
     method: "decide",
-    reason: new AiError.InvalidRequestError({ description }),
+    reason,
   });
+};
 
 const mapInvalidRequest = (description: string) =>
   Effect.catchCause((cause: Cause.Cause<Schema.SchemaError | HttpBody.HttpBodyError>) => {
@@ -134,14 +137,17 @@ const mapInvalidRequest = (description: string) =>
     return Effect.failCause(annotated);
   });
 
-const invalidOutput = () =>
-  AiError.make({
+const invalidOutput = () => {
+  const reason = new AiError.InvalidOutputError({
+    description: "Clef returned an invalid response",
+  });
+
+  return AiError.make({
     module: "ClefModel",
     method: "decide",
-    reason: new AiError.InvalidOutputError({
-      description: "Clef returned an invalid response",
-    }),
+    reason,
   });
+};
 
 const httpReason = (
   response: HttpClientResponse.HttpClientResponse,

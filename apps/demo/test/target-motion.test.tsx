@@ -33,9 +33,8 @@ const renderDemo = async () => {
   await media("no-preference");
 
   const fetch: typeof globalThis.fetch = async (input, init) => {
-    const request = Schema.decodeUnknownSync(ClassifyRequest)(
-      await new Request(input, init).json(),
-    );
+    const requestInput = new Request(input, init);
+    const request = Schema.decodeUnknownSync(ClassifyRequest)(await requestInput.json());
 
     return Response.json(wire(await fixture(request.panelId)));
   };

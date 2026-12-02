@@ -244,9 +244,10 @@ function aliasSubstitutions(
 
     if (argument === null || argument === undefined) return null;
     const argumentSubstitutions = explicitArgument === undefined ? next : base;
+    const capturedSubstitutions = new Map(argumentSubstitutions);
     next.set(parameter.name.name, {
       type: argument,
-      substitutions: new Map(argumentSubstitutions),
+      substitutions: capturedSubstitutions,
     });
   }
 
@@ -292,5 +293,8 @@ export function resolvedTypeMatches(
     return matcher(current, (child) => evaluate(child, substitutions, resolvingAliases));
   };
 
-  return evaluate(type, new Map(), new Set());
+  const substitutions = new Map();
+  const resolvingAliases = new Set<ESTree.TSTypeAliasDeclaration>();
+
+  return evaluate(type, substitutions, resolvingAliases);
 }

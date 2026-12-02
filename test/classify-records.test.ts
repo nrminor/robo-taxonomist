@@ -835,10 +835,12 @@ it.effect("reuses the default 16-record serial batches while keeping the full pa
 );
 
 it.effect("propagates provider failure without returning a partial ranking", () => {
+  const reason = new AiError.UnknownError({ description: "fixture failure" });
+
   const failure = AiError.make({
     module: "TestProvider",
     method: "decide",
-    reason: new AiError.UnknownError({ description: "fixture failure" }),
+    reason,
   });
 
   let calls = 0;

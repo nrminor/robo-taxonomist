@@ -43,9 +43,11 @@ const renderDemo = async (interactiveFetch: typeof globalThis.fetch) => {
 };
 
 const unexpectedFetch = () =>
-  vi.fn<typeof globalThis.fetch>(() =>
-    Promise.reject(new Error("Unexpected classification request")),
-  );
+  vi.fn<typeof globalThis.fetch>(() => {
+    const error = new Error("Unexpected classification request");
+
+    return Promise.reject(error);
+  });
 
 const examples = [
   {
@@ -86,7 +88,8 @@ it.each(examples)(
   async ({ example, name, kind, metadata, share, result }) => {
     const interactiveFetch = unexpectedFetch();
     const view = await renderDemo(interactiveFetch);
-    const row = view.getByRole("button", { name: new RegExp(`^${name}, `) });
+    const rowName = new RegExp(`^${name}, `);
+    const row = view.getByRole("button", { name: rowName });
     await expect.element(view.getByRole("button", { name: /Select record$/ })).toHaveLength(24);
     await expect
       .element(row)
@@ -167,7 +170,8 @@ it("scrolls only the real record list for examples on mobile and supports native
 
   for (const { example, name } of examples) {
     const button = view.getByRole("button", { name: example });
-    const row = view.getByRole("button", { name: new RegExp(`^${name}, `) });
+    const rowName = new RegExp(`^${name}, `);
+    const row = view.getByRole("button", { name: rowName });
 
     for (const repeat of [1, 2]) {
       scroller.scrollTop = name === "Saccharomyces cerevisiae" ? scroller.scrollHeight : 0;
@@ -201,8 +205,10 @@ it("scrolls only the real record list for examples on mobile and supports native
 
 it("shows a focused genus record ruling out the species target after a real panel request", async () => {
   const interactiveFetch = vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+    const requestBodyResponse = new Response(init?.body);
+
     const request = Schema.decodeSync(Schema.fromJsonString(ClassifyRequest))(
-      await new Response(init?.body).text(),
+      await requestBodyResponse.text(),
     );
 
     return Response.json(await classifyFixture(request.panelId));
@@ -220,7 +226,12 @@ it("shows a focused genus record ruling out the species target after a real pane
   });
 
   await row.click();
-  const inspector = view.getByRole("region", { name: "Lactiplantibacillus", exact: true });
+
+  const inspector = view.getByRole("region", {
+    name: "Lactiplantibacillus",
+    exact: true,
+  });
+
   await expect
     .element(
       inspector

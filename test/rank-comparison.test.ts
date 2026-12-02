@@ -758,10 +758,12 @@ it.effect("passes all supplied metadata to the model without adding missing fiel
 });
 
 it.effect("preserves a provider failure instead of reporting semantic uncertainty", () => {
+  const reason = new AiError.UnknownError({ description: "Provider unavailable" });
+
   const failure = AiError.make({
     module: "TestProvider",
     method: "decide",
-    reason: new AiError.UnknownError({ description: "Provider unavailable" }),
+    reason,
   });
 
   const modelLayer = Layer.effect(

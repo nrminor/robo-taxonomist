@@ -110,7 +110,11 @@ it.effect.each([
   },
 ])("rejects $name before transport", ({ decision, description, schemaFailure }) => {
   const execute = vi.fn(() => Effect.die("Unexpected provider transport"));
-  const definition = Decision.make({ input: Schema.Null, decisions: { question: decision } });
+
+  const definition = Decision.make({
+    input: Schema.Null,
+    decisions: { question: decision },
+  });
 
   return Effect.gen(function* () {
     const exit = yield* DecisionModel.decide(definition, { input: null }).pipe(Effect.exit);
@@ -174,8 +178,10 @@ it.effect.each([false, true])(
   (interrupted) =>
     Effect.gen(function* () {
       const client = HttpClient.make((request) => {
+        const reason = new HttpClientError.TransportError({ request, cause: "offline" });
+
         const error = new HttpClientError.HttpClientError({
-          reason: new HttpClientError.TransportError({ request, cause: "offline" }),
+          reason,
         });
 
         const reasons: Cause.Reason<HttpClientError.HttpClientError>[] = [
@@ -217,7 +223,10 @@ it.effect.each([false, true])(
           );
         }
 
-        if (interrupted) expect(Cause.interruptors(result.cause)).toEqual(new Set([73]));
+        if (interrupted) {
+          const expectedInterruptors = new Set([73]);
+          expect(Cause.interruptors(result.cause)).toEqual(expectedInterruptors);
+        }
       }
     }),
 );
@@ -248,13 +257,21 @@ const invalidConfigurations: ReadonlyArray<{
   },
   { name: "empty token", config: { ...liveConfig, CLOUDFLARE_API_TOKEN: "" } },
   { name: "whitespace token", config: { ...liveConfig, CLOUDFLARE_API_TOKEN: "   " } },
-  { name: "invalid mode", config: { ...liveConfig, DEMO_MODEL: "SECRET invalid mode" } },
+  {
+    name: "invalid mode",
+    config: { ...liveConfig, DEMO_MODEL: "SECRET invalid mode" },
+  },
 ];
 
 it.each(invalidConfigurations)(
   "returns a safe configuration failure before transport: $name",
   async ({ config }) => {
-    const fetch = vi.fn(() => Promise.reject(new Error("Provider access forbidden")));
+    const fetch = vi.fn(() => {
+      const error = new Error("Provider access forbidden");
+
+      return Promise.reject(error);
+    });
+
     const runtime = configuredRuntime(fetch, config);
 
     try {
@@ -383,7 +400,11 @@ it("classifies through the live HTTP contract in serial bounded batches and shar
 it.each(["default", "explicit"] as const)(
   "keeps %s fixture mode independent of live credentials and transport",
   async (mode) => {
-    const fetch = vi.fn(() => Promise.reject(new Error("Provider forbidden")));
+    const fetch = vi.fn(() => {
+      const error = new Error("Provider forbidden");
+
+      return Promise.reject(error);
+    });
 
     const config = {
       CLOUDFLARE_ACCOUNT_ID: "invalid",
@@ -406,7 +427,11 @@ it.each(["default", "explicit"] as const)(
 );
 
 it.each([
-  { status: 400, reason: PublicModelReason.cases.InvalidRequestError.make({}), retryable: false },
+  {
+    status: 400,
+    reason: PublicModelReason.cases.InvalidRequestError.make({}),
+    retryable: false,
+  },
   {
     status: 401,
     reason: PublicModelReason.cases.AuthenticationError.make({ kind: "InvalidKey" }),
@@ -414,11 +439,21 @@ it.each([
   },
   {
     status: 403,
-    reason: PublicModelReason.cases.AuthenticationError.make({ kind: "InsufficientPermissions" }),
+    reason: PublicModelReason.cases.AuthenticationError.make({
+      kind: "InsufficientPermissions",
+    }),
     retryable: false,
   },
-  { status: 429, reason: PublicModelReason.cases.RateLimitError.make({}), retryable: true },
-  { status: 500, reason: PublicModelReason.cases.InternalProviderError.make({}), retryable: true },
+  {
+    status: 429,
+    reason: PublicModelReason.cases.RateLimitError.make({}),
+    retryable: true,
+  },
+  {
+    status: 500,
+    reason: PublicModelReason.cases.InternalProviderError.make({}),
+    retryable: true,
+  },
 ])(
   "sanitizes Clef HTTP $status without automatically retrying",
   async ({ status, reason, retryable }) => {
@@ -442,7 +477,11 @@ it.each([
         TestJson.decodeSync(wire),
       );
 
-      const expected = ClassificationFailure.cases.ModelFailure.make({ reason, retryable });
+      const expected = ClassificationFailure.cases.ModelFailure.make({
+        reason,
+        retryable,
+      });
+
       expect(failure).toEqual(expected);
       expect(fetch).toHaveBeenCalledTimes(1);
     } finally {
@@ -542,7 +581,12 @@ it.each([
 });
 
 it("sanitizes transport failures without retrying", async () => {
-  const fetch = vi.fn(() => Promise.reject(new Error(`SECRET transport ${token}`)));
+  const fetch = vi.fn(() => {
+    const error = new Error(`SECRET transport ${token}`);
+
+    return Promise.reject(error);
+  });
+
   const runtime = configuredRuntime(fetch);
 
   try {
@@ -593,16 +637,19 @@ it("aborts the actual transport when the final HTTP waiter cancels", async () =>
   try {
     const controller = new AbortController();
 
-    const pending = makeHandlers(runtime).classifyHttp(
-      new Request("http://localhost/api/classify", {
-        method: "POST",
-        body: TestJson.encodeSync({ panelId: "broad" }),
-        signal: controller.signal,
-      }),
-    );
+    const handlers = makeHandlers(runtime);
+
+    const pendingRequest = new Request("http://localhost/api/classify", {
+      method: "POST",
+      body: TestJson.encodeSync({ panelId: "broad" }),
+      signal: controller.signal,
+    });
+
+    const pending = handlers.classifyHttp(pendingRequest);
 
     await started.promise;
-    controller.abort(new Error("SECRET cancellation"));
+    const cancellation = new Error("SECRET cancellation");
+    controller.abort(cancellation);
     const response = await pending;
     expect(response.status).toBe(499);
     const body = await response.text();

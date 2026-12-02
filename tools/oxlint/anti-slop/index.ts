@@ -22,6 +22,7 @@ import { noUnknownReturnsRule } from "./rules/no-unknown-returns.ts";
 import { noUnknownTypeAliasesRule } from "./rules/no-unknown-type-aliases.ts";
 import { noUnsafeDictionaryTypeRule } from "./rules/no-unsafe-dictionary-type.ts";
 import { noWidenThenAssertRule } from "./rules/no-widen-then-assert.ts";
+import { requireBoundCallInputsRule } from "./rules/require-bound-call-inputs.ts";
 import { requireReadableSpacingRule } from "./rules/require-readable-spacing.ts";
 import { requireSafetyCommentForTypeAssertionRule } from "./rules/require-safety-comment-for-type-assertion.ts";
 
@@ -47,6 +48,7 @@ export default eslintCompatPlugin({
     "no-unsafe-dictionary-type": noUnsafeDictionaryTypeRule,
     "no-widen-then-assert": noWidenThenAssertRule,
     "prefer-effect-match": preferEffectMatchRule,
+    "require-bound-call-inputs": requireBoundCallInputsRule,
     "require-cause-when-narrowing": requireCauseWhenNarrowingRule,
     "require-named-adapter-constructor": requireNamedAdapterConstructorRule,
     "require-readable-spacing": requireReadableSpacingRule,

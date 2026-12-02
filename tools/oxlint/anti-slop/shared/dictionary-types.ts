@@ -327,7 +327,9 @@ export function classifyUnsafeDictionaryValue(
   valueType: ESTree.TSType,
   environment: TypeEnvironment,
 ): UnsafeDictionary | null {
-  const unsafeValue = unsafeDirectValue(valueType, environment, new Map(), new Set());
+  const substitutions = new Map();
+  const resolvingAliases = new Set<string>();
+  const unsafeValue = unsafeDirectValue(valueType, environment, substitutions, resolvingAliases);
 
   return unsafeValue === null ? null : { kind: "unsafe-dictionary", unsafeValue };
 }
@@ -336,12 +338,22 @@ export function classifyUnsafeDictionary(
   type: ESTree.TSType,
   environment: TypeEnvironment,
 ): UnsafeDictionary | null {
-  for (const valueType of dictionaryValueTypes(type, environment, new Map(), new Set())) {
+  const substitutions = new Map();
+  const resolvingAliases = new Set<string>();
+
+  for (const valueType of dictionaryValueTypes(
+    type,
+    environment,
+    substitutions,
+    resolvingAliases,
+  )) {
+    const valueResolvingAliases = new Set<string>();
+
     const unsafeValue = unsafeDirectValue(
       valueType.type,
       environment,
       valueType.substitutions,
-      new Set(),
+      valueResolvingAliases,
     );
 
     if (unsafeValue !== null) return { kind: "unsafe-dictionary", unsafeValue };
@@ -384,7 +396,9 @@ export function classifyWideningTarget(
   }
 
   if (name === "Record" && isBuiltIn(name, unwrapped, environment)) {
-    return hasBroadRecordKey(unwrapped, environment, new Map())
+    const substitutions = new Map();
+
+    return hasBroadRecordKey(unwrapped, environment, substitutions)
       ? { kind: "open dictionary" }
       : null;
   }
@@ -394,30 +408,35 @@ export function classifyWideningTarget(
   if (alias === null) return null;
 
   if ((alias.typeParameters?.params.length ?? 0) > 0) {
-    const substitutions = aliasSubstitution(alias, unwrapped, new Map());
+    const initialSubstitutions = new Map();
+    const substitutions = aliasSubstitution(alias, unwrapped, initialSubstitutions);
+    let resolved = null;
 
-    const resolved =
-      substitutions === null
-        ? null
-        : classifyAliasBroadTarget(
-            alias.typeAnnotation,
-            environment,
-            substitutions,
-            new Set([name]),
-          );
+    if (substitutions !== null) {
+      const resolvingAliases = new Set([name]);
+      resolved = classifyAliasBroadTarget(
+        alias.typeAnnotation,
+        environment,
+        substitutions,
+        resolvingAliases,
+      );
+    }
 
     return resolved?.kind === "open dictionary" ? { kind: "generic container" } : null;
   }
 
-  const substitutions = aliasSubstitution(alias, unwrapped, new Map());
+  const initialSubstitutions = new Map();
+  const substitutions = aliasSubstitution(alias, unwrapped, initialSubstitutions);
 
   if (substitutions === null) return null;
+
+  const resolvingAliases = new Set([name]);
 
   const resolved = classifyAliasBroadTarget(
     alias.typeAnnotation,
     environment,
     substitutions,
-    new Set([name]),
+    resolvingAliases,
   );
 
   return resolved;

@@ -193,12 +193,13 @@ export const selectTraits = (file: ReviewFile, traits: ReadonlyArray<Trait.Trait
   const ignored = traitIgnores(file.source);
   const rejected = traits.find((trait) => ignored.has(trait.name));
 
-  if (rejected !== undefined)
-    return Effect.fail(
-      new ReviewInputError({
-        message: `Unapproved traits-ignore-file directive for ${rejected.name} in ${file.path}; exception approval is required.`,
-      }),
-    );
+  if (rejected !== undefined) {
+    const error = new ReviewInputError({
+      message: `Unapproved traits-ignore-file directive for ${rejected.name} in ${file.path}; exception approval is required.`,
+    });
+
+    return Effect.fail(error);
+  }
 
   const isTest = /(?:^|\/)test\/|[.](?:test|spec)[.]/.test(file.path);
 

@@ -27,9 +27,8 @@ const wire = (response: PanelResponse) =>
 
 const renderDemo = async (response: PanelResponse) => {
   const fetch: typeof globalThis.fetch = async (input, init) => {
-    const request = Schema.decodeUnknownSync(ClassifyRequest)(
-      await new Request(input, init).json(),
-    );
+    const requestInput = new Request(input, init);
+    const request = Schema.decodeUnknownSync(ClassifyRequest)(await requestInput.json());
 
     return Response.json(
       wire(request.panelId === response.panelId ? response : await fixture(request.panelId)),
@@ -100,7 +99,11 @@ it("paints full record shares in catalog order and selects only actual contribut
   expect(segment).toHaveAttribute("data-selected", "true");
   expect(getComputedStyle(segment).backgroundColor).toBe("rgb(8, 126, 121)");
   await view.getByRole("button", { name: /^Saccharomyces, / }).click();
-  const species = view.getByRole("img", { name: /^Saccharomyces cerevisiae · species/ });
+
+  const species = view.getByRole("img", {
+    name: /^Saccharomyces cerevisiae · species/,
+  });
+
   await expect.element(species).toHaveAttribute("data-contributing", "false");
   expect(species.element().querySelector('[data-record-id="r19"]')).toHaveAttribute(
     "data-contributing",
@@ -164,7 +167,12 @@ it("expands its axis for actual response judgments and never contracts on the ne
               answer: {
                 label: "withinTaxon",
                 confidence: 0.51,
-                probabilities: { sameTaxon: 0, withinTaxon: 0.51, noMatch: 0.49, undetermined: 0 },
+                probabilities: {
+                  sameTaxon: 0,
+                  withinTaxon: 0.51,
+                  noMatch: 0.49,
+                  undetermined: 0,
+                },
               },
             }
           : match,
@@ -244,7 +252,11 @@ it("provides bounded hover and keyboard tooltips at desktop and narrow widths", 
 it("describes selected judgments and uncertainty without adding a segment", async () => {
   const view = await renderDemo(await fixture("nested"));
   await view.getByRole("button", { name: "Inspect genus-only example", exact: true }).click();
-  const species = view.getByRole("img", { name: /^Saccharomyces cerevisiae · species/ });
+
+  const species = view.getByRole("img", {
+    name: /^Saccharomyces cerevisiae · species/,
+  });
+
   await expect
     .element(species)
     .toHaveAttribute(

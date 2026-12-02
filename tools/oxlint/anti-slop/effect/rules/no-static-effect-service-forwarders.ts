@@ -16,9 +16,13 @@ import {
 } from "../shared/effect-modules.ts";
 
 /** Constructors whose subclasses are Effect services. */
+const contextFactories = new Set(["Service", "Tag"]);
+
+const effectFactories = new Set(["Service"]);
+
 const serviceFactories: ReadonlyMap<"Context" | "Effect", ReadonlySet<string>> = new Map([
-  ["Context", new Set(["Service", "Tag"])],
-  ["Effect", new Set(["Service"])],
+  ["Context", contextFactories],
+  ["Effect", effectFactories],
 ]);
 
 /** Whether a class extends `Context.Service<...>()(...)`, `Context.Tag(...)<...>()`, or `Effect.Service<...>()(...)`. */
@@ -309,7 +313,11 @@ function staticForward(
 ): string | null {
   const node = unwrapExpression(value);
 
-  if (!isFunction(node)) return effectForward(node, names, className, new Set());
+  if (!isFunction(node)) {
+    const parameters = new Set<string>();
+
+    return effectForward(node, names, className, parameters);
+  }
 
   if (node.generator || node.async) return null;
   const [returned, ...others] = returnedExpressions(node);

@@ -64,14 +64,16 @@ it.effect("treats invalid server catalog input as a safe internal failure", () =
     expect(original.cause).toBe(cause);
     const requestBody = yield* TestJson.encode({ panelId: "broad" });
 
-    const response = yield* Effect.promise(() =>
-      makeHandlers(runtime).classifyHttp(
-        new Request("http://localhost/api/classify", {
-          method: "POST",
-          body: requestBody,
-        }),
-      ),
-    );
+    const response = yield* Effect.promise(() => {
+      const handlers = makeHandlers(runtime);
+
+      const request = new Request("http://localhost/api/classify", {
+        method: "POST",
+        body: requestBody,
+      });
+
+      return handlers.classifyHttp(request);
+    });
 
     expect(response.status).toBe(500);
     const wire = yield* Effect.promise(() => response.text());
@@ -88,10 +90,12 @@ it.effect("treats invalid server catalog input as a safe internal failure", () =
 
 it.effect("preserves the provider error until the HTTP boundary", () =>
   Effect.gen(function* () {
+    const reason = new AiError.RateLimitError({ metadata: { body: "SECRET body" } });
+
     const original = new AiError.AiError({
       module: "SECRET provider",
       method: "decide",
-      reason: new AiError.RateLimitError({ metadata: { body: "SECRET body" } }),
+      reason,
     });
 
     const model = Layer.effect(
@@ -111,14 +115,16 @@ it.effect("preserves the provider error until the HTTP boundary", () =>
     expect(error).toBe(original);
     const requestBody = yield* TestJson.encode({ panelId: "broad" });
 
-    const response = yield* Effect.promise(() =>
-      makeHandlers(runtime).classifyHttp(
-        new Request("http://localhost/api/classify", {
-          method: "POST",
-          body: requestBody,
-        }),
-      ),
-    );
+    const response = yield* Effect.promise(() => {
+      const handlers = makeHandlers(runtime);
+
+      const request = new Request("http://localhost/api/classify", {
+        method: "POST",
+        body: requestBody,
+      });
+
+      return handlers.classifyHttp(request);
+    });
 
     expect(response.status).toBe(503);
     const wire = yield* Effect.promise(() => response.text());
@@ -155,7 +161,11 @@ it.effect("refreshes through the same POST contract without disturbing other cac
       Effect.gen(function* () {
         const body = yield* TestJson.encode({ panelId, refresh });
 
-        const request = new Request("http://localhost/api/classify", { method: "POST", body });
+        const request = new Request("http://localhost/api/classify", {
+          method: "POST",
+          body,
+        });
+
         const response = yield* Effect.promise(() => handlers.classifyHttp(request));
 
         expect(response.status).toBe(200);
@@ -198,10 +208,12 @@ it.effect("returns a safe 503 for a failed refresh and performs fresh work on re
     const calls = yield* Ref.make(0);
     const failNext = yield* Ref.make(false);
 
+    const reason = new AiError.RateLimitError({ metadata: { body: "SECRET body" } });
+
     const original = new AiError.AiError({
       module: "SECRET fixture",
       method: "decide",
-      reason: new AiError.RateLimitError({ metadata: { body: "SECRET body" } }),
+      reason,
     });
 
     const model = observedFixture(
@@ -221,7 +233,10 @@ it.effect("returns a safe 503 for a failed refresh and performs fresh work on re
     const post = (refresh?: boolean) =>
       TestJson.encode({ panelId: "broad", refresh }).pipe(
         Effect.flatMap((body) => {
-          const request = new Request("http://localhost/api/classify", { method: "POST", body });
+          const request = new Request("http://localhost/api/classify", {
+            method: "POST",
+            body,
+          });
 
           return Effect.promise(() => handlers.classifyHttp(request)).pipe(
             Effect.map((response) => ({ request, response })),
@@ -273,14 +288,14 @@ it.effect("rejects nonboolean refresh values with a safe 400 before any inferenc
     for (const refresh of ["true", "false", "SECRET", 0, 1, null, [], {}]) {
       const body = yield* TestJson.encode({ panelId: "broad", refresh });
 
-      const response = yield* Effect.promise(() =>
-        handlers.classifyHttp(
-          new Request("http://localhost/api/classify", {
-            method: "POST",
-            body,
-          }),
-        ),
-      );
+      const response = yield* Effect.promise(() => {
+        const request = new Request("http://localhost/api/classify", {
+          method: "POST",
+          body,
+        });
+
+        return handlers.classifyHttp(request);
+      });
 
       expect(response.status).toBe(400);
       expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -312,14 +327,16 @@ it.effect("rejects malformed hints without exposing their contents or starting i
     for (const hints of ["SECRET", null, {}, ["   "], ["SECRET", 1]]) {
       const body = yield* TestJson.encode({ panelId: "broad", hints });
 
-      const response = yield* Effect.promise(() =>
-        makeHandlers(runtime).classifyHttp(
-          new Request("http://localhost/api/classify", {
-            method: "POST",
-            body,
-          }),
-        ),
-      );
+      const response = yield* Effect.promise(() => {
+        const handlers = makeHandlers(runtime);
+
+        const request = new Request("http://localhost/api/classify", {
+          method: "POST",
+          body,
+        });
+
+        return handlers.classifyHttp(request);
+      });
 
       expect(response.status).toBe(400);
       const wire = yield* Effect.promise(() => response.text());
@@ -373,7 +390,12 @@ it.effect("passes exact hint text through HTTP to every Broad batch", () =>
             answers: Record.map(decisions, () =>
               Classify({
                 label: "undetermined",
-                probabilities: { sameTaxon: 0, withinTaxon: 0, noMatch: 0, undetermined: 1 },
+                probabilities: {
+                  sameTaxon: 0,
+                  withinTaxon: 0,
+                  noMatch: 0,
+                  undetermined: 1,
+                },
               }),
             ),
             usage: { inputTokens: undefined, outputTokens: undefined },
@@ -437,13 +459,13 @@ it.effect("interrupts provider work when its active HTTP request is cancelled", 
     const signal = yield* Effect.abortSignal.pipe(Scope.provide(clientScope));
     const requestBody = yield* TestJson.encode({ panelId: "broad" });
 
-    const pending = makeHandlers(runtime).classifyHttp(
-      new Request("http://localhost/api/classify", {
-        method: "POST",
-        body: requestBody,
-        signal,
-      }),
-    );
+    const pendingRequest = new Request("http://localhost/api/classify", {
+      method: "POST",
+      body: requestBody,
+      signal,
+    });
+
+    const pending = makeHandlers(runtime).classifyHttp(pendingRequest);
 
     yield* Effect.promise(() => runtime.runPromise(Deferred.await(started)));
     yield* Scope.close(clientScope, Exit.void);
@@ -491,13 +513,13 @@ it.effect("cancels one HTTP waiter without cancelling another request for the sa
     const remainingSignal = yield* Effect.abortSignal.pipe(Scope.provide(remainingClientScope));
     const requestBody = yield* TestJson.encode({ panelId: "broad" });
 
-    const cancelled = handlers.classifyHttp(
-      new Request("http://localhost/api/classify", {
-        method: "POST",
-        body: requestBody,
-        signal,
-      }),
-    );
+    const cancelledRequest = new Request("http://localhost/api/classify", {
+      method: "POST",
+      body: requestBody,
+      signal,
+    });
+
+    const cancelled = handlers.classifyHttp(cancelledRequest);
 
     yield* Deferred.await(started);
 
@@ -533,7 +555,13 @@ it.effect("cancels one HTTP waiter without cancelling another request for the sa
 it("returns only a safe 500 reply for a provider defect", async () => {
   const model = Layer.effect(
     DecisionModel.DecisionModel,
-    DecisionModel.make({ decide: () => Effect.die(new Error("SECRET defect")) }),
+    DecisionModel.make({
+      decide: () => {
+        const error = new Error("SECRET defect");
+
+        return Effect.die(error);
+      },
+    }),
   );
 
   const runtime = ManagedRuntime.make(PanelResults.layerNoDeps.pipe(Layer.provide(model)));
@@ -541,12 +569,12 @@ it("returns only a safe 500 reply for a provider defect", async () => {
   try {
     const handlers = makeHandlers(runtime);
 
-    const response = await handlers.classifyHttp(
-      new Request("http://localhost/api/classify", {
-        method: "POST",
-        body: TestJson.encodeSync({ panelId: "broad" }),
-      }),
-    );
+    const responseRequest = new Request("http://localhost/api/classify", {
+      method: "POST",
+      body: TestJson.encodeSync({ panelId: "broad" }),
+    });
+
+    const response = await handlers.classifyHttp(responseRequest);
 
     expect(response.status).toBe(500);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -555,12 +583,12 @@ it("returns only a safe 500 reply for a provider defect", async () => {
     const expected = TestJson.decodeSync('{"_tag":"InternalFailure"}');
     expect(TestJson.decodeSync(wire)).toEqual(expected);
 
-    const repeated = await handlers.classifyHttp(
-      new Request("http://localhost/api/classify", {
-        method: "POST",
-        body: TestJson.encodeSync({ panelId: "broad" }),
-      }),
-    );
+    const repeatedRequest = new Request("http://localhost/api/classify", {
+      method: "POST",
+      body: TestJson.encodeSync({ panelId: "broad" }),
+    });
+
+    const repeated = await handlers.classifyHttp(repeatedRequest);
 
     expect(repeated.status).toBe(500);
     expect(TestJson.decodeSync(await repeated.text())).toEqual(expected);
@@ -573,29 +601,33 @@ it("returns a safe 503 reply when classification fails at the provider", async (
   const model = Layer.effect(
     DecisionModel.DecisionModel,
     DecisionModel.make({
-      decide: () =>
-        Effect.fail(
-          new AiError.AiError({
-            module: "SECRET module",
-            method: "decide",
-            reason: new AiError.RateLimitError({ metadata: { body: "SECRET provider body" } }),
-          }),
-        ),
+      decide: () => {
+        const reason = new AiError.RateLimitError({
+          metadata: { body: "SECRET provider body" },
+        });
+
+        const error = new AiError.AiError({ module: "SECRET module", method: "decide", reason });
+
+        return Effect.fail(error);
+      },
     }),
   );
 
   const runtime = ManagedRuntime.make(PanelResults.layerNoDeps.pipe(Layer.provide(model)));
 
   try {
-    const response = await makeHandlers(runtime).classifyHttp(
-      new Request("http://localhost/api/classify", {
-        method: "POST",
-        body: TestJson.encodeSync({ panelId: "broad" }),
-      }),
-    );
+    const handlers = makeHandlers(runtime);
+
+    const responseRequest = new Request("http://localhost/api/classify", {
+      method: "POST",
+      body: TestJson.encodeSync({ panelId: "broad" }),
+    });
+
+    const response = await handlers.classifyHttp(responseRequest);
 
     expect(response.status).toBe(503);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
+
     const wire = await response.text();
     expect(wire).not.toContain("SECRET");
     expect(TestJson.decodeSync(wire)).toEqual(
@@ -609,15 +641,16 @@ it("returns a safe 503 reply when classification fails at the provider", async (
 });
 
 it("classifies the initial Broad groups panel through the POST wire contract", async () => {
-  const response = await POST(
-    new Request("http://localhost/api/classify", {
-      method: "POST",
-      body: TestJson.encodeSync({ panelId: "broad" }),
-    }),
-  );
+  const responseRequest = new Request("http://localhost/api/classify", {
+    method: "POST",
+    body: TestJson.encodeSync({ panelId: "broad" }),
+  });
+
+  const response = await POST(responseRequest);
 
   expect(response.status).toBe(200);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
+
   const wire = TestJson.decodeSync(await response.text());
   const reply = Schema.decodeUnknownSync(Schema.toCodecJson(PanelResponse))(wire);
   expect(reply.panelId).toBe("broad");
@@ -651,9 +684,8 @@ it.each([
   TestJson.encodeSync({}),
   TestJson.encodeSync(null),
 ])("rejects invalid input with a safe 400 reply: %s", async (body) => {
-  const response = await POST(
-    new Request("http://localhost/api/classify", { method: "POST", body }),
-  );
+  const responseRequest = new Request("http://localhost/api/classify", { method: "POST", body });
+  const response = await POST(responseRequest);
 
   expect(response.status).toBe(400);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
@@ -664,15 +696,16 @@ it.each([
 
 it("does not serialize an internal failure for an already cancelled request", async () => {
   const controller = new AbortController();
-  controller.abort(new Error("SECRET cancellation reason"));
+  const cancellation = new Error("SECRET cancellation reason");
+  controller.abort(cancellation);
 
-  const response = await POST(
-    new Request("http://localhost/api/classify", {
-      method: "POST",
-      body: TestJson.encodeSync({ panelId: "nested" }),
-      signal: controller.signal,
-    }),
-  );
+  const responseRequest = new Request("http://localhost/api/classify", {
+    method: "POST",
+    body: TestJson.encodeSync({ panelId: "nested" }),
+    signal: controller.signal,
+  });
+
+  const response = await POST(responseRequest);
 
   expect(response.status).toBe(499);
   expect(response.headers.get("Cache-Control")).toBe("no-store");

@@ -38,6 +38,7 @@ const invoke = (
   Effect.suspend(() => {
     let output = "";
     const decoder = new TextDecoder();
+    const stdinBytes = new TextEncoder().encode(stdin);
 
     return Effect.gen(function* () {
       const requests: (typeof wireRequest.Type)[] = [];
@@ -80,12 +81,11 @@ const invoke = (
 
           const body = yield* TestJson.encode({ model: "fixture-model", answers });
 
-          return HttpClientResponse.fromWeb(
-            request,
-            new Response(body, {
-              headers: { "content-type": "application/json" },
-            }),
-          );
+          const response = new Response(body, {
+            headers: { "content-type": "application/json" },
+          });
+
+          return HttpClientResponse.fromWeb(request, response);
         }).pipe(Effect.orDie),
       );
 
@@ -107,7 +107,7 @@ const invoke = (
       Effect.provide([
         NodeServices.layer,
         Stdio.layerTest({
-          stdin: Stream.succeed(new TextEncoder().encode(stdin)),
+          stdin: Stream.succeed(stdinBytes),
           stdout: () =>
             Sink.forEach((chunk: string | Uint8Array) =>
               Effect.sync(() => {

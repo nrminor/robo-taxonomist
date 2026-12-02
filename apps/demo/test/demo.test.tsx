@@ -54,7 +54,12 @@ const makePanelReply = (panelId: PanelId) =>
 const replyFor = (panelId: PanelId) => Effect.runPromise(makePanelReply(panelId));
 
 it("presents native panel choices beside a records-first workspace", async () => {
-  const interactiveFetch = vi.fn(() => Promise.reject(new Error("Unexpected browser request")));
+  const interactiveFetch = vi.fn(() => {
+    const error = new Error("Unexpected browser request");
+
+    return Promise.reject(error);
+  });
+
   const fetch = initialBroadReplyThenFetch(await replyFor("broad"), interactiveFetch);
   const view = await renderHttpDemo(fetch);
   await expect.element(view.getByRole("heading", { name: "robo-taxonomist demo" })).toBeVisible();
@@ -72,7 +77,11 @@ it.each([320, 1440])("shows a results skeleton during the initial POST at %i px"
   const view = await renderHttpDemo(fetch);
 
   try {
-    const loading = view.getByRole("region", { name: "Loading panel results", exact: true });
+    const loading = view.getByRole("region", {
+      name: "Loading panel results",
+      exact: true,
+    });
+
     await expect.element(loading).toBeVisible();
     await expect
       .element(loading.getByRole("region", { name: "Loading input records" }))
@@ -146,7 +155,13 @@ it("shows initial POST matches without sending an interactive classification req
   );
 
   const initial = Promise.resolve(Schema.encodeSync(Schema.toCodecJson(PanelResponse))(response));
-  const fetch = vi.fn(() => Promise.reject(new Error("Unexpected browser request")));
+
+  const fetch = vi.fn(() => {
+    const error = new Error("Unexpected browser request");
+
+    return Promise.reject(error);
+  });
+
   await renderDemo(initial, fetch);
 
   await expect.element(page.getByText("22 of 24 records match a target.")).toBeVisible();
@@ -155,9 +170,11 @@ it("shows initial POST matches without sending an interactive classification req
 });
 
 it("does not refetch or invent a comparison when an ancestor rerenders", async () => {
-  const fetch = initialBroadReplyThenFetch(await replyFor("broad"), () =>
-    Promise.reject(new Error("Unexpected classification request")),
-  );
+  const fetch = initialBroadReplyThenFetch(await replyFor("broad"), () => {
+    const error = new Error("Unexpected classification request");
+
+    return Promise.reject(error);
+  });
 
   const layer = FetchHttpClient.layer.pipe(
     Layer.provideMerge(Layer.succeed(FetchHttpClient.Fetch, fetch)),
@@ -320,7 +337,11 @@ it.each([
 
     const view = await renderDemo(
       Promise.resolve(Schema.encodeSync(Schema.toCodecJson(PanelResponse))(reply)),
-      () => Promise.reject(new Error("Unexpected browser request")),
+      () => {
+        const error = new Error("Unexpected browser request");
+
+        return Promise.reject(error);
+      },
     );
 
     await view.getByRole("button", { name: /^Saccharomyces cerevisiae, / }).click();
@@ -360,7 +381,11 @@ it("shows optional provider confidence separately from match support", async () 
 
   const view = await renderDemo(
     Promise.resolve(Schema.encodeSync(Schema.toCodecJson(PanelResponse))(reply)),
-    () => Promise.reject(new Error("Unexpected browser request")),
+    () => {
+      const error = new Error("Unexpected browser request");
+
+      return Promise.reject(error);
+    },
   );
 
   await view.getByRole("button", { name: /^Saccharomyces cerevisiae, / }).click();
@@ -388,7 +413,10 @@ it("ignores superseded HTTP replies when Broad groups is selected again before t
     const afterMount = yield* transport.pendingRequests;
     expect(afterMount).toBe(0);
 
-    const focusedPanel = view.getByRole("radio", { name: "Families, genera and species" });
+    const focusedPanel = view.getByRole("radio", {
+      name: "Families, genera and species",
+    });
+
     yield* Effect.promise(() => focusedPanel.click());
     const firstSelection = yield* transport.next;
     yield* initial.aborted;
@@ -516,7 +544,8 @@ it("does not report a superseded failure", async () => {
   expect(fetch).toHaveBeenCalledTimes(1);
   await page.getByRole("radio", { name: "Families, genera and species" }).click();
   await expect.element(page.getByText("13 of 24 records match a target.")).toBeVisible();
-  earlier.reject(new Error("Superseded request failed"));
+  const supersededError = new Error("Superseded request failed");
+  earlier.reject(supersededError);
   await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
   await expect
     .element(page.getByRole("region", { name: "Families, genera and species" }))

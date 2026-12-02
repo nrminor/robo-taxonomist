@@ -47,6 +47,7 @@ const invoke = (args: readonly string[], replies: readonly object[] = [fixtureRe
   Effect.suspend(() => {
     let output = "";
     const decoder = new TextDecoder();
+    const stdinBytes = new TextEncoder().encode(stdin);
 
     return Effect.gen(function* () {
       let requests = 0;
@@ -67,12 +68,11 @@ const invoke = (args: readonly string[], replies: readonly object[] = [fixtureRe
           requests++;
           const body = yield* TestJson.encode(reply);
 
-          return HttpClientResponse.fromWeb(
-            request,
-            new Response(body, {
-              headers: { "content-type": "application/json" },
-            }),
-          );
+          const response = new Response(body, {
+            headers: { "content-type": "application/json" },
+          });
+
+          return HttpClientResponse.fromWeb(request, response);
         }).pipe(Effect.orDie),
       );
 
@@ -95,7 +95,7 @@ const invoke = (args: readonly string[], replies: readonly object[] = [fixtureRe
       Effect.provide([
         NodeServices.layer,
         Stdio.layerTest({
-          stdin: Stream.succeed(new TextEncoder().encode(stdin)),
+          stdin: Stream.succeed(stdinBytes),
           stdout: () =>
             Sink.forEach((chunk: string | Uint8Array) =>
               Effect.sync(() => {
