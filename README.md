@@ -28,6 +28,10 @@ Traits sends selected changed files to the configured decision provider (current
 
 The unattended review uses the same stored traits as the standard Traits MCP server. For local OpenCode setup, run `mise run traits:credentials:key`, `mise run traits:credentials:check`, and `mise run traits:connect`. No OpenAI key is needed in CI.
 
+The Traits review gate requires zero unresolved findings. Fix violations and investigate inconclusive results. A maintainer may resolve a specific false positive in the PR review by recording the source revision, file and location, trait, evidence, and explicit approval. General approval of this policy does not resolve any finding. Changes relevant to the finding or trait invalidate that resolution and require review again.
+
+The CLI and `traits-review` status still fail when any finding is reported, even if a maintainer resolves it; approval does not make the check green. If branch protection requires that status, a maintainer with an authorized GitHub bypass must use it for that PR after confirming every finding is resolved and the other required checks pass. If no bypass is available, the PR remains blocked. Operational errors are not findings and must be fixed and the review rerun; they cannot be resolved as false positives.
+
 Most operations in this library require internet access as well as access to a live decision model. Wire it up in an Effect `DecisionModel` layer, as demonstrated below.
 
 ## Example
