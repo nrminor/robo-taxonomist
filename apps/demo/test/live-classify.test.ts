@@ -77,6 +77,58 @@ const liveConfig = {
 
 class RequestId extends Context.Service<RequestId, string>()("test/ClefRequestId") {}
 
+it.effect("rejects a substituted answer even when the answer count matches", () => {
+  const decision = Decision.classify({
+    instructions: "Classify this",
+    criteria: { noMatch: "No", sameTaxon: "Yes" },
+  });
+
+  const definition = Decision.make({ input: Schema.Null, decisions: { question: decision } });
+
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+    const request = new Request(input, init);
+    const body: unknown = await request.json();
+
+    const wireRequest = Schema.decodeUnknownSync(
+      Schema.Struct({ questions: Schema.Record(Schema.String, Schema.Unknown) }),
+    )(body);
+
+    expect(wireRequest.questions).toEqual({
+      question: {
+        type: "choice",
+        instructions: "Classify this",
+        criteria: { noMatch: "No", sameTaxon: "Yes" },
+      },
+    });
+
+    return Response.json({
+      success: true,
+      result: {
+        model: "clef",
+        answers: { unexpected: noMatchAnswer },
+        usage: { input_tokens: 1, output_tokens: 0 },
+      },
+    });
+  });
+
+  return Effect.gen(function* () {
+    const exit = yield* DecisionModel.decide(definition, { input: null }).pipe(Effect.exit);
+    assert(Exit.isFailure(exit));
+    const error = Option.getOrThrow(Cause.findErrorOption(exit.cause));
+    assert(AiError.isAiError(error));
+    expect(error.reason).toBeInstanceOf(AiError.InvalidOutputError);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  }).pipe(
+    Effect.provide(
+      ClefModel.clefModelLayer({ accountId, apiToken: Redacted.make(token) }).pipe(
+        Layer.provide(
+          FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))),
+        ),
+      ),
+    ),
+  );
+});
+
 it.effect.each([
   {
     name: "a rating decision",
