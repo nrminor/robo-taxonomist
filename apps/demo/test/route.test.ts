@@ -135,6 +135,7 @@ it.effect("preserves the provider error until the HTTP boundary", () =>
 
     expect(document).toHaveProperty("_tag", "ModelFailure");
     expect(document).toHaveProperty("reason._tag", "RateLimitError");
+    expect(document).toHaveProperty("retryable", true);
     expect(document).not.toHaveProperty("reason.retryAfterMs");
 
     const failure = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(ClassificationFailure))(

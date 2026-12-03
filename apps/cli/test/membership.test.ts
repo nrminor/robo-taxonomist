@@ -618,14 +618,10 @@ it.effect.each([
 
       expect(Result.isFailure(result.outcome)).toBe(true);
 
-      const expectedRow = {
-        record: "A17",
-        judgment: Documents.MembershipJudgment.cases.Member.make({}),
-      };
-
-      const expectedText = yield* TestJson.encode(expectedRow);
       expect(result.output).toBe(
-        format === "jsonl" ? `${expectedText}\n` : `${prefix}Member\tA17\t\n`,
+        format === "jsonl"
+          ? '{"record":"A17","judgment":{"_tag":"Member"}}\n'
+          : `${prefix}Member\tA17\t\n`,
       );
       const stderr = yield* TestJson.encode(result.stderr);
       expect(stderr).toContain(missing);

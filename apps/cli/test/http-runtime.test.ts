@@ -450,6 +450,7 @@ it.effect(
       const result = yield* response.json;
 
       expect(response.status).toBe(200);
+      expect(result).toHaveProperty("_tag", "Undetermined");
       expect(result).toEqual(Documents.IdentityJudgment.cases.Undetermined.make({}));
     }).pipe(Effect.provide([running, FetchHttpClient.layer])),
 );
