@@ -453,31 +453,32 @@ it.effect(
             "target": 0
           }`),
           );
-          const question = Record.get(decisions, "record0").pipe(Option.getOrThrow);
 
-          if (!Predicate.isTagged(question, "Classify"))
+          if (
+            !Schema.is(
+              Schema.Struct({
+                record0: Schema.TaggedStruct("Classify", { criteria: Schema.Unknown }),
+              }),
+            )(decisions)
+          )
             return Effect.die("Expected classification");
 
-          for (const [key, fragment] of [
-            ["multipleTarget0", "Target taxon node 3 "],
-            ["multipleTarget1", "Target taxon node 7 "],
-            ["multipleTarget2", "Target taxon node 5 "],
-            ["multipleTarget3", "Target taxon node 6 "],
-          ] as const) {
-            const criterion = Record.get(question.criteria, key).pipe(Option.getOrThrow);
-            expect(Schema.decodeUnknownSync(Schema.String)(criterion)).toContain(fragment);
-          }
+          const stringMatcher: unknown = expect.any(String);
+          const node3: unknown = expect.stringContaining("Target taxon node 3 ");
+          const node7: unknown = expect.stringContaining("Target taxon node 7 ");
+          const node5: unknown = expect.stringContaining("Target taxon node 5 ");
+          const node6: unknown = expect.stringContaining("Target taxon node 6 ");
 
-          expect(Record.keys(question.criteria)).toEqual([
-            "member",
-            "notMember",
-            "mixed",
-            "undetermined",
-            "multipleTarget0",
-            "multipleTarget1",
-            "multipleTarget2",
-            "multipleTarget3",
-          ]);
+          expect(decisions.record0.criteria).toStrictEqual({
+            member: stringMatcher,
+            notMember: stringMatcher,
+            mixed: stringMatcher,
+            undetermined: stringMatcher,
+            multipleTarget0: node3,
+            multipleTarget1: node7,
+            multipleTarget2: node5,
+            multipleTarget3: node6,
+          });
 
           return Effect.succeed({
             answers: {
@@ -542,15 +543,24 @@ it.effect("a nonliteral zero-name target still asks membership with valid base c
             '{"nodes":[{"_tag":"Intersection","operands":[1,2]},{"_tag":"Empty"},{"_tag":"Empty"}],"target":0}',
           ),
         );
-        const question = Record.get(decisions, "record0").pipe(Option.getOrThrow);
 
-        if (!Predicate.isTagged(question, "Classify")) return Effect.die("Expected classification");
-        expect(Record.keys(question.criteria)).toEqual([
-          "member",
-          "notMember",
-          "mixed",
-          "undetermined",
-        ]);
+        if (
+          !Schema.is(
+            Schema.Struct({
+              record0: Schema.TaggedStruct("Classify", { criteria: Schema.Unknown }),
+            }),
+          )(decisions)
+        )
+          return Effect.die("Expected classification");
+
+        const stringMatcher: unknown = expect.any(String);
+
+        expect(decisions.record0.criteria).toStrictEqual({
+          member: stringMatcher,
+          notMember: stringMatcher,
+          mixed: stringMatcher,
+          undetermined: stringMatcher,
+        });
 
         return Effect.succeed({
           answers: {
@@ -988,29 +998,35 @@ it.effect("provides shared target once and record facts once in singleton member
         expect(state).toHaveProperty("target", 0);
         expect(state).toHaveProperty("nodes.length", 1);
         expect(state).toHaveProperty("nodes.0.record", { scientificName: "Quercus" });
-        expect(Record.keys(decisions)).toEqual(["record0"]);
-        const question = Record.get(decisions, "record0").pipe(Option.getOrThrow);
+        const anyDecision: unknown = expect.anything();
 
-        if (!Predicate.isTagged(question, "Classify")) return Effect.die("Expected classification");
-        const instructions = Schema.decodeUnknownSync(Schema.String)(question.instructions);
+        expect(decisions).toStrictEqual({ record0: anyDecision });
+
+        if (
+          !Schema.is(
+            Schema.Struct({
+              record0: Schema.TaggedStruct("Classify", {
+                instructions: Schema.String,
+                criteria: Schema.Unknown,
+              }),
+            }),
+          )(decisions)
+        )
+          return Effect.die("Expected classification");
+        const instructions = decisions.record0.instructions;
         expect(instructions).toContain(
           'Record label: "Voucher \\"A\\"\\nline"\nScientific name: "Quercus robur"\nTaxonomy: "local"\nTaxon ID: "17"\nTaxonomy release: "2026"',
         );
-        expect(
-          Schema.is(
-            Schema.Struct({
-              member: Schema.String,
-              notMember: Schema.String,
-              mixed: Schema.String,
-              undetermined: Schema.String,
-            }),
-          )(question.criteria),
-        ).toBe(true);
-        expect(
-          Schema.decodeUnknownSync(Schema.String)(
-            Record.get(question.criteria, "multipleTarget0").pipe(Option.getOrThrow),
-          ),
-        ).toContain("Target taxon node 0 ");
+        const stringMatcher: unknown = expect.any(String);
+        const node0: unknown = expect.stringContaining("Target taxon node 0 ");
+
+        expect(decisions.record0.criteria).toStrictEqual({
+          member: stringMatcher,
+          notMember: stringMatcher,
+          mixed: stringMatcher,
+          undetermined: stringMatcher,
+          multipleTarget0: node0,
+        });
 
         for (const field of [
           "Record label",
