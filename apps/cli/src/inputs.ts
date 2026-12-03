@@ -208,7 +208,11 @@ const decodeTargets = Effect.fnUntraced(function* (unit: SourceUnit) {
   });
 });
 
-/** Stream literal labels followed by decoded record files in source order. */
+/**
+ * Stream literal labels followed by decoded files in source order.
+ * Files are read as the stream is consumed; JSON arrays are buffered in full.
+ * Read and decode failures fail the stream with a CLI user error.
+ */
 export const loadRecords = (
   labels: readonly RecordLabel[],
   paths: readonly string[],
@@ -222,7 +226,11 @@ export const loadRecords = (
   return Stream.fromIterable<InputRecord>(labels).pipe(Stream.concat(files));
 };
 
-/** Collect target sources in order and combine them with the library's union constructor. */
+/**
+ * Collect names followed by decoded target files in order and union them.
+ * This consumes all target sources before returning. Check stdin usage across
+ * all inputs separately with checkStdin; read and decode failures are CLI user errors.
+ */
 export const loadTargets = Effect.fnUntraced(function* (
   names: readonly TaxonName[],
   paths: readonly string[],
