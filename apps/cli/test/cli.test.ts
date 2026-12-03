@@ -403,17 +403,13 @@ it.effect("reads ordinary newline targets from stdin without a format flag", () 
     expect(result.code).toBe(0);
     expect(result.stderr).toBe("");
 
-    const expectedOak = Documents.SetDocument.cases.Taxon.make({
-      record: Documents.RecordDocument.make({ scientificName: TaxonName.make("Quercus") }),
-    });
-
-    const expectedBeech = Documents.SetDocument.cases.Taxon.make({
-      record: Documents.RecordDocument.make({ scientificName: TaxonName.make(" Fagus ") }),
-    });
-
-    const expected = Documents.SetDocument.cases.Union.make({
-      operands: [expectedOak, expectedBeech],
-    });
+    const expected = yield* TestJson.decode(`{
+      "_tag": "Union",
+      "operands": [
+        { "_tag": "Taxon", "record": { "scientificName": "Quercus" } },
+        { "_tag": "Taxon", "record": { "scientificName": " Fagus " } }
+      ]
+    }`);
 
     const decoded = yield* TestJson.decode(result.stdout);
     expect(decoded).toEqual(expected);
@@ -500,19 +496,29 @@ it.effect(
 
       expect(result).toMatchObject({ code: 0, stderr: "" });
 
-      const expectedRecord = Documents.RecordDocument.make({
-        taxonId: { taxonomy: "ncbi", id: "9606", release: "2026", curator: { name: "caller" } },
-        sample: "A17",
-        abundance: 7.5,
-        metadata: { flags: [true, null, "unchanged"] },
-      });
-
-      const expected = Documents.SetDocument.cases.Union.make({
-        operands: [
-          Documents.SetDocument.cases.Taxon.make({ record: expectedRecord }),
-          Documents.SetDocument.cases.Taxon.make({ record: expectedRecord }),
-        ],
-      });
+      const expected = yield* TestJson.decode(`{
+        "_tag": "Union",
+        "operands": [
+          {
+            "_tag": "Taxon",
+            "record": {
+              "taxonId": { "taxonomy": "ncbi", "id": "9606", "release": "2026", "curator": { "name": "caller" } },
+              "sample": "A17",
+              "abundance": 7.5,
+              "metadata": { "flags": [true, null, "unchanged"] }
+            }
+          },
+          {
+            "_tag": "Taxon",
+            "record": {
+              "taxonId": { "taxonomy": "ncbi", "id": "9606", "release": "2026", "curator": { "name": "caller" } },
+              "sample": "A17",
+              "abundance": 7.5,
+              "metadata": { "flags": [true, null, "unchanged"] }
+            }
+          }
+        ]
+      }`);
 
       const decoded = yield* TestJson.decode(result.stdout);
       expect(decoded).toEqual(expected);
@@ -872,29 +878,23 @@ it.effect("composes and reloads nested artifacts while retaining metadata and op
 
     expect(intersection).toMatchObject({ code: 0, stderr: "" });
 
-    const expectedBeech = Documents.SetDocument.cases.Taxon.make({
-      record: Documents.RecordDocument.make({ scientificName: TaxonName.make("Fagus") }),
-    });
-
-    const expectedFamily = Documents.SetDocument.cases.Taxon.make({
-      record: Documents.RecordDocument.make({
-        scientificName: TaxonName.make("Fagaceae"),
-        metadata: { source: [null, "caller"] },
-      }),
-    });
-
-    const expectedOak = Documents.SetDocument.cases.Taxon.make({
-      record: Documents.RecordDocument.make({ scientificName: TaxonName.make("Quercus") }),
-    });
-
-    const expectedDifference = Documents.SetDocument.cases.Difference.make({
-      left: expectedFamily,
-      right: expectedOak,
-    });
-
-    const expectedIntersection = Documents.SetDocument.cases.Intersection.make({
-      operands: [expectedBeech, expectedDifference],
-    });
+    const expectedIntersection = yield* TestJson.decode(`{
+      "_tag": "Intersection",
+      "operands": [
+        { "_tag": "Taxon", "record": { "scientificName": "Fagus" } },
+        {
+          "_tag": "Difference",
+          "left": {
+            "_tag": "Taxon",
+            "record": {
+              "scientificName": "Fagaceae",
+              "metadata": { "source": [null, "caller"] }
+            }
+          },
+          "right": { "_tag": "Taxon", "record": { "scientificName": "Quercus" } }
+        }
+      ]
+    }`);
 
     const decoded = yield* TestJson.decode(intersection.stdout);
     expect(decoded).toEqual(expectedIntersection);
