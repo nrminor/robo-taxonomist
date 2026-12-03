@@ -29,7 +29,7 @@ import {
 import { Difference, Union, taxonSetSchema } from "../src/schemas.ts";
 import * as TestJson from "./Json.ts";
 
-const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
+const ProviderAnswers = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
 
 function relationQuestion(decisions: Readonly<Record<string, Decision.Any>>) {
   const question = Option.getOrThrow(Record.get(decisions, "relation"));
@@ -253,7 +253,7 @@ it.effect.each(operations)(
 
           return Effect.succeed({
             answers: {
-              relation: Classify({
+              relation: ProviderAnswers.Classify({
                 label: "multipleRight0",
                 probabilities: Record.map(question.criteria, (_value, key) =>
                   key === "multipleRight0" ? 1 : 0,
@@ -309,7 +309,7 @@ it.effect(
 
           return Effect.succeed({
             answers: {
-              relation: Classify({
+              relation: ProviderAnswers.Classify({
                 label: "multipleLeft1",
                 probabilities: Record.map(question.criteria, (_value, key) =>
                   key === "multipleLeft1" ? 1 : 0,
@@ -374,7 +374,7 @@ it.effect.each([
   }).pipe(
     Effect.provide(
       relationLayer(
-        Classify({
+        ProviderAnswers.Classify({
           label,
           probabilities: relationProbabilities({ [label]: 1 }),
         }),
@@ -401,7 +401,7 @@ it.effect.each([
     }).pipe(
       Effect.provide(
         relationLayer(
-          Classify({
+          ProviderAnswers.Classify({
             label,
             probabilities: relationProbabilities(probabilities),
           }),
@@ -423,7 +423,7 @@ it.effect("keeps a grouped probability tie unresolved", () =>
   }).pipe(
     Effect.provide(
       relationLayer(
-        Classify({
+        ProviderAnswers.Classify({
           label: "properSuperset",
           probabilities: relationProbabilities({
             equal: 0.1,
@@ -490,7 +490,7 @@ it.effect(
 
           return Effect.succeed({
             answers: {
-              relation: Classify({
+              relation: ProviderAnswers.Classify({
                 label: "multipleRight2",
                 probabilities: Record.map(question.criteria, (_value, key) =>
                   key === "multipleRight2" ? 1 : 0,
@@ -565,7 +565,7 @@ it.effect("keeps a shared DAG compact with bounded source-name reads", () => {
 
         return Effect.succeed({
           answers: {
-            relation: Classify({
+            relation: ProviderAnswers.Classify({
               label: "equal",
               probabilities: Record.map(question.criteria, (_value, key) =>
                 key === "equal" ? 1 : 0,
@@ -665,7 +665,7 @@ it.effect("accepts an Effect-rescaled set answer despite zero confidence", () =>
       decide: () =>
         Effect.succeed({
           answers: {
-            relation: Classify({
+            relation: ProviderAnswers.Classify({
               label: "properSubset",
               confidence: 0,
               probabilities: relationProbabilities({ properSubset: 0.6, disjoint: 0.3 }),
@@ -716,7 +716,7 @@ for (const [relation, operation, yesTag, noTag, yesLabel, noLabel] of operations
       const result = yield* operation(left, right).pipe(
         Effect.provide(
           relationLayer(
-            Classify({
+            ProviderAnswers.Classify({
               label,
               probabilities: relationProbabilities({ [label]: 1 }),
             }),
@@ -776,7 +776,7 @@ it.effect(
 
           return Effect.succeed({
             answers: {
-              relation: Classify({
+              relation: ProviderAnswers.Classify({
                 label: "multipleRight1",
                 probabilities: relationProbabilities(
                   { multipleRight1: 1 },
@@ -881,7 +881,7 @@ it.effect("does not invent emptiness or inhabitation from nonliteral syntax", ()
 
         return Effect.succeed({
           answers: {
-            relation: Classify({
+            relation: ProviderAnswers.Classify({
               label,
               probabilities: Record.map(question.criteria, (_value, key) =>
                 key === label ? 1 : 0,
@@ -980,7 +980,7 @@ for (const [relation, operation, yesTag, , yesLabel, noLabel] of operations) {
         }).pipe(
           Effect.provide(
             relationLayer(
-              Classify({
+              ProviderAnswers.Classify({
                 label,
                 probabilities: relationProbabilities(probabilities),
               }),
@@ -1001,7 +1001,7 @@ for (const [relation, operation, yesTag, , yesLabel, noLabel] of operations) {
       }).pipe(
         Effect.provide(
           relationLayer(
-            Classify({
+            ProviderAnswers.Classify({
               label: "multipleRight0",
               probabilities: relationProbabilities({ [yesLabel]: 0.4, multipleRight0: 0.6 }),
             }),
@@ -1034,7 +1034,7 @@ it.effect("builds per-execution name inventories for repeated and interleaved se
 
         return Effect.succeed({
           answers: {
-            relation: Classify({
+            relation: ProviderAnswers.Classify({
               label: "undetermined",
               probabilities: Record.map(question.criteria, (_value, key) =>
                 key === "undetermined" ? 1 : 0,
@@ -1228,7 +1228,7 @@ it.effect("maps a single overlap observation to disjoint without another classif
 
         return Effect.succeed({
           answers: {
-            relation: Classify({
+            relation: ProviderAnswers.Classify({
               label: "partialOverlap",
               probabilities: relationProbabilities({ partialOverlap: 1 }),
             }),
@@ -1269,7 +1269,7 @@ it.effect("asks overlap directly with one complete-expression classification", (
 
         return Effect.succeed({
           answers: {
-            relation: Classify({
+            relation: ProviderAnswers.Classify({
               label: "disjoint",
               probabilities: relationProbabilities({ disjoint: 1 }),
             }),
@@ -1309,7 +1309,7 @@ it.effect("asks organism-set equivalence directly even for the same expression",
 
         return Effect.succeed({
           answers: {
-            relation: Classify({
+            relation: ProviderAnswers.Classify({
               label: "equal",
               probabilities: relationProbabilities({ equal: 1 }),
             }),
@@ -1351,7 +1351,7 @@ it.effect("asks proper subset directly, including unequal organism sets", () => 
 
         return Effect.succeed({
           answers: {
-            relation: Classify({
+            relation: ProviderAnswers.Classify({
               label: "equal",
               probabilities: relationProbabilities({ equal: 1 }, { multipleRight0: 0 }),
             }),
@@ -1418,7 +1418,7 @@ it.effect(
 
           return Effect.succeed({
             answers: {
-              relation: Classify({
+              relation: ProviderAnswers.Classify({
                 label: "properSubset",
                 probabilities: Record.map(question.criteria, (_value, key) =>
                   key === "properSubset" ? 1 : 0,

@@ -191,7 +191,7 @@ it.effect("rejects replies that omit, repeat, or change a record or target", () 
 it.effect(
   "preserves the provider's optional confidence through projection and JSON encoding",
   () => {
-    const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
+    const ProviderAnswers = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
 
     const model = Layer.effect(
       DecisionModel.DecisionModel,
@@ -199,7 +199,7 @@ it.effect(
         decide: ({ decisions }) =>
           Effect.succeed({
             answers: Record.map(decisions, () =>
-              Classify({
+              ProviderAnswers.Classify({
                 label: "noMatch",
                 probabilities: {
                   sameTaxon: 0.01,
@@ -238,7 +238,7 @@ it.effect(
 );
 
 it.effect("excludes split support from abundance while retaining an accepted relationship", () => {
-  const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
+  const ProviderAnswers = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
   let batch = 0;
 
   const split = {
@@ -271,19 +271,19 @@ it.effect("excludes split support from abundance while retaining an accepted rel
         return Effect.succeed({
           answers: Record.map(decisions, (_, key) => {
             if (first && key === "r0t0") {
-              return Classify({
+              return ProviderAnswers.Classify({
                 label: "sameTaxon",
                 probabilities: split,
                 confidence: 0.7,
               });
             } else if (first && key === "r0t1") {
-              return Classify({
+              return ProviderAnswers.Classify({
                 label: "withinTaxon",
                 probabilities: strong,
                 confidence: 0.8,
               });
             } else {
-              return Classify({ label: "noMatch", probabilities: negative });
+              return ProviderAnswers.Classify({ label: "noMatch", probabilities: negative });
             }
           }),
           usage: { inputTokens: undefined, outputTokens: undefined },

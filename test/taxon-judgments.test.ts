@@ -34,7 +34,7 @@ import {
 } from "../src/index.ts";
 import * as TestJson from "./Json.ts";
 
-const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
+const ProviderAnswers = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
 
 const ClassificationQuestion = Schema.TaggedStruct("Classify", {
   instructions: Schema.String,
@@ -60,7 +60,7 @@ it.effect("supplies direct hints to identity comparisons without changing uncert
 
         return Effect.succeed({
           answers: {
-            identity: Classify({
+            identity: ProviderAnswers.Classify({
               label: "undetermined",
               probabilities: {
                 same: 0,
@@ -110,7 +110,7 @@ it.effect("retains non-containment when the kind of non-containment is uncertain
       decide: () =>
         Effect.succeed({
           answers: {
-            containment: Classify({
+            containment: ProviderAnswers.Classify({
               label: "partialOverlap",
               probabilities: {
                 equal: 0.1,
@@ -172,7 +172,7 @@ it.effect.each(["left", "right"] as const)(
 
           return Effect.succeed({
             answers: {
-              identity: Classify({
+              identity: ProviderAnswers.Classify({
                 label,
                 probabilities: {
                   same: 0,
@@ -220,7 +220,7 @@ it.effect("asks one identity question with quoted names and null state", () => {
 
         return Effect.succeed({
           answers: {
-            identity: Classify({
+            identity: ProviderAnswers.Classify({
               label: "same",
               probabilities: {
                 same: 1,
@@ -271,7 +271,7 @@ it.effect.each([
     Effect.provide(
       scalarLayer(
         "containment",
-        Classify({
+        ProviderAnswers.Classify({
           label,
           probabilities: {
             ...containmentProbabilities,
@@ -294,7 +294,7 @@ it.effect("uses projected containment support instead of a nonleading fine selec
     Effect.provide(
       scalarLayer(
         "containment",
-        Classify({
+        ProviderAnswers.Classify({
           label: "disjoint",
           probabilities: {
             ...containmentProbabilities,
@@ -343,7 +343,7 @@ it.effect.each([
     Effect.provide(
       scalarLayer(
         "containment",
-        Classify({
+        ProviderAnswers.Classify({
           label,
           probabilities: { ...containmentProbabilities, ...probabilities },
         }),
@@ -367,7 +367,7 @@ it.effect.each([
     Effect.provide(
       scalarLayer(
         "containment",
-        Classify({
+        ProviderAnswers.Classify({
           label: "equal",
           probabilities: {
             ...containmentProbabilities,
@@ -402,7 +402,7 @@ it.effect.each([
     Effect.provide(
       scalarLayer(
         "record0",
-        Classify({
+        ProviderAnswers.Classify({
           label,
           probabilities: {
             member: 0,
@@ -482,7 +482,7 @@ it.effect(
 
           return Effect.succeed({
             answers: {
-              record0: Classify({
+              record0: ProviderAnswers.Classify({
                 label: "multipleTarget2",
                 probabilities: {
                   member: 0,
@@ -564,7 +564,7 @@ it.effect("a nonliteral zero-name target still asks membership with valid base c
 
         return Effect.succeed({
           answers: {
-            record0: Classify({
+            record0: ProviderAnswers.Classify({
               label: "notMember",
               probabilities: { member: 0, notMember: 1, mixed: 0, undetermined: 0 },
             }),
@@ -620,7 +620,7 @@ it.effect.each([
       Effect.provide(
         scalarLayer(
           "record0",
-          Classify({
+          ProviderAnswers.Classify({
             label,
             probabilities: pipe(
               { member: 0, notMember: 0, mixed: 0, undetermined: 0, multipleTarget0: 0 },
@@ -648,7 +648,7 @@ it.effect("includes a later target clarification in singleton membership's margi
     Effect.provide(
       scalarLayer(
         "record0",
-        Classify({
+        ProviderAnswers.Classify({
           label: "member",
           probabilities: {
             member: 0.6,
@@ -693,7 +693,7 @@ it.effect(
                   "multipleTarget0",
                 ]);
 
-              return Classify({
+              return ProviderAnswers.Classify({
                 label: "undetermined",
                 probabilities: Record.map(question.criteria, (_value, key) =>
                   key === "undetermined" ? 1 : 0,
@@ -789,7 +789,7 @@ it.effect(
               decisions,
               (_question, key): DecisionModel.ProviderClassifyAnswer =>
                 key === "identity"
-                  ? Classify({
+                  ? ProviderAnswers.Classify({
                       label: "same",
                       confidence: 0,
                       probabilities: {
@@ -801,7 +801,7 @@ it.effect(
                         multipleBoth: 0,
                       },
                     })
-                  : Classify({
+                  : ProviderAnswers.Classify({
                       label: "mixed",
                       confidence: 0,
                       probabilities: {
@@ -1040,7 +1040,7 @@ it.effect("provides shared target once and record facts once in singleton member
 
         return Effect.succeed({
           answers: {
-            record0: Classify({
+            record0: ProviderAnswers.Classify({
               label: "member",
               probabilities: {
                 member: 1,
@@ -1091,7 +1091,7 @@ it.effect.each([
     Effect.provide(
       scalarLayer(
         "identity",
-        Classify({
+        ProviderAnswers.Classify({
           label,
           probabilities: {
             same: 0,
@@ -1163,7 +1163,7 @@ it.effect.each([
     Effect.provide(
       scalarLayer(
         "identity",
-        Classify({
+        ProviderAnswers.Classify({
           label,
           probabilities: pipe(
             {
@@ -1193,7 +1193,7 @@ it.effect("accepts inclusive support and decimal margin for a selected diagnosis
     Effect.provide(
       scalarLayer(
         "identity",
-        Classify({
+        ProviderAnswers.Classify({
           label: "multipleRight",
           probabilities: {
             same: 0.4,
@@ -1238,7 +1238,7 @@ it.effect("asks the direct containment question with original left = inner", () 
 
         return Effect.succeed({
           answers: {
-            containment: Classify({
+            containment: ProviderAnswers.Classify({
               label: "equal",
               probabilities: {
                 ...containmentProbabilities,

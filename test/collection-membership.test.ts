@@ -220,10 +220,10 @@ it.effect(
   },
 );
 
-const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
+const ProviderAnswers = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
 
 const membershipAnswer = (label: string): DecisionModel.ProviderClassifyAnswer =>
-  Classify({
+  ProviderAnswers.Classify({
     label,
     probabilities: {
       member: 0,
@@ -295,7 +295,7 @@ it.effect.each([
         decide: () =>
           Effect.succeed({
             answers: {
-              record0: Classify({
+              record0: ProviderAnswers.Classify({
                 label: "member",
                 probabilities: {
                   member: 0.35,
@@ -365,7 +365,7 @@ it.effect("keeps fine membership unresolved when only grouped non-membership is 
       decide: () =>
         Effect.succeed({
           answers: {
-            record0: Classify({
+            record0: ProviderAnswers.Classify({
               label: "member",
               probabilities: {
                 member: 0.35,
@@ -518,7 +518,7 @@ for (const [quantifier, operation] of quantifiers) {
               return Effect.succeed({ answers: { record0 }, usage });
             }
 
-            const record1 = Classify({
+            const record1 = ProviderAnswers.Classify({
               label: "invented",
               probabilities: { invented: 1 },
             });
@@ -1040,7 +1040,7 @@ for (const [kind, operation] of operations) {
                 ? response([])
                 : {
                     answers: {
-                      record0: Classify({
+                      record0: ProviderAnswers.Classify({
                         label: "invented",
                         probabilities: { invented: 1 },
                       }),
@@ -1206,7 +1206,7 @@ it.effect(
 
           return Effect.succeed({
             answers: {
-              record0: Classify({
+              record0: ProviderAnswers.Classify({
                 label: "multipleTarget1",
                 probabilities: {
                   member: 0,
@@ -1217,7 +1217,7 @@ it.effect(
                   multipleTarget1: 1,
                 },
               }),
-              record1: Classify({
+              record1: ProviderAnswers.Classify({
                 label: "member",
                 probabilities: {
                   member: 0.6,
@@ -1300,7 +1300,7 @@ for (const [quantifier, operation] of quantifiers) {
           DecisionModel.make({
             decide: () =>
               Effect.succeed({
-                answers: { record0: Classify({ label, probabilities }) },
+                answers: { record0: ProviderAnswers.Classify({ label, probabilities }) },
                 usage: { inputTokens: undefined, outputTokens: undefined },
               }),
           }),
@@ -1317,7 +1317,7 @@ it.effect("keeps a quantified membership and later clarification tie unresolved"
       decide: () =>
         Effect.succeed({
           answers: {
-            record0: Classify({
+            record0: ProviderAnswers.Classify({
               label: "member",
               probabilities: {
                 member: 0.5,
@@ -1355,7 +1355,7 @@ it.effect("retains the original late clarification leader at quantified policy b
       decide: () =>
         Effect.succeed({
           answers: {
-            record0: Classify({
+            record0: ProviderAnswers.Classify({
               label: "member",
               probabilities: {
                 member: 0.3,
@@ -1437,7 +1437,7 @@ it.effect.each(quantifiers)(
           if (calls === 1) {
             return Effect.succeed({
               answers: {
-                record0: Classify({
+                record0: ProviderAnswers.Classify({
                   label: "multipleTarget0",
                   probabilities: {
                     member: 0.4,
@@ -1521,7 +1521,7 @@ it.effect("threads grouping policy without sharing or caching repeated execution
 
         return Effect.succeed({
           answers: {
-            record0: Classify({
+            record0: ProviderAnswers.Classify({
               label: "member",
               probabilities: {
                 member: 0.7,
@@ -1697,7 +1697,7 @@ it.effect("does not turn nonliteral empty expressions into collection shortcuts"
 
         return Effect.succeed({
           answers: {
-            record0: Classify({
+            record0: ProviderAnswers.Classify({
               label: "undetermined",
               probabilities: { member: 0, notMember: 0, mixed: 0, undetermined: 1 },
             }),
@@ -1878,7 +1878,7 @@ it.effect("uses default batches of 16 and independently applies policy to each a
 
         return Effect.succeed({
           answers: Record.map(decisions, (): DecisionModel.ProviderClassifyAnswer =>
-            Classify({
+            ProviderAnswers.Classify({
               label: "member",
               probabilities: {
                 member: 0.75,

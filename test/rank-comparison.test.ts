@@ -13,7 +13,7 @@ import {
   Taxonomy,
 } from "../src/index.ts";
 
-const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
+const ProviderAnswers = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
 
 it.effect("reports matching taxa without guessing whether they are one or several", () => {
   const layer = Layer.effect(
@@ -22,7 +22,7 @@ it.effect("reports matching taxa without guessing whether they are one or severa
       decide: () =>
         Effect.succeed({
           answers: {
-            comparison: Classify({
+            comparison: ProviderAnswers.Classify({
               label: "equalSingle",
               probabilities: {
                 equalSingle: 0.45,
@@ -95,7 +95,7 @@ it.effect("compares the original record descriptions at the requested rank", () 
 
         return Effect.succeed({
           answers: {
-            comparison: Classify({
+            comparison: ProviderAnswers.Classify({
               label: "equalSingle",
               probabilities: {
                 equalSingle: 0.97,
@@ -174,7 +174,7 @@ it.effect(
 
           return Effect.succeed({
             answers: {
-              comparison: Classify({
+              comparison: ProviderAnswers.Classify({
                 label: "undetermined",
                 probabilities: {
                   equalSingle: 0,
@@ -261,7 +261,7 @@ it.effect("builds fresh direct context for repeated and interleaved executions",
 
         return Effect.succeed({
           answers: {
-            comparison: Classify({
+            comparison: ProviderAnswers.Classify({
               label: "equalSingle",
               probabilities: {
                 equalSingle: 1,
@@ -314,7 +314,7 @@ const classificationLayer = (answer: DecisionModel.ProviderClassifyAnswer) =>
       decide: () =>
         Effect.succeed({
           answers: {
-            comparison: Classify({
+            comparison: ProviderAnswers.Classify({
               ...answer,
               probabilities: {
                 equalSingle: 0,
@@ -351,7 +351,7 @@ it.effect.each([
   }).pipe(
     Effect.provide(
       classificationLayer(
-        Classify({
+        ProviderAnswers.Classify({
           label: "equalMultiple",
           probabilities,
         }),
@@ -378,7 +378,7 @@ it.effect.each([
   }).pipe(
     Effect.provide(
       classificationLayer(
-        Classify({
+        ProviderAnswers.Classify({
           label,
           probabilities: { [label]: 1 },
         }),
@@ -445,7 +445,7 @@ it.effect.each([
     );
 
     expect(comparison).toEqual(RankComparisonJudgment.cases[expected].make({ rank: "species" }));
-  }).pipe(Effect.provide(classificationLayer(Classify({ label, probabilities })))),
+  }).pipe(Effect.provide(classificationLayer(ProviderAnswers.Classify({ label, probabilities })))),
 );
 
 it.effect("abstains when the leading group has less than half the support", () =>
@@ -460,7 +460,7 @@ it.effect("abstains when the leading group has less than half the support", () =
   }).pipe(
     Effect.provide(
       classificationLayer(
-        Classify({
+        ProviderAnswers.Classify({
           label: "equalSingle",
           probabilities: { equalSingle: 0.36, disjoint: 0.34, undetermined: 0.3 },
         }),
@@ -481,7 +481,7 @@ it.effect("abstains rather than breaking a tied distribution", () =>
   }).pipe(
     Effect.provide(
       classificationLayer(
-        Classify({
+        ProviderAnswers.Classify({
           label: "equalSingle",
           probabilities: { equalSingle: 0.5, disjoint: 0.5, undetermined: 0 },
         }),
@@ -504,7 +504,7 @@ it.effect("species convenience forwards a caller's minimum-margin requirement", 
   }).pipe(
     Effect.provide(
       classificationLayer(
-        Classify({
+        ProviderAnswers.Classify({
           label: "equalSingle",
           probabilities: { equalSingle: 0.75, disjoint: 0.25, undetermined: 0 },
         }),
@@ -544,7 +544,7 @@ it.effect.each([
   }).pipe(
     Effect.provide(
       classificationLayer(
-        Classify({
+        ProviderAnswers.Classify({
           label: "disjoint",
           probabilities: { equalSingle: 0.02, disjoint: 0.97, undetermined: 0.01 },
         }),
@@ -586,7 +586,7 @@ it.effect.each([
     );
 
     expect(result).toEqual(RankComparisonJudgment.cases[expected].make({ rank: "species" }));
-  }).pipe(Effect.provide(classificationLayer(Classify({ label, probabilities })))),
+  }).pipe(Effect.provide(classificationLayer(ProviderAnswers.Classify({ label, probabilities })))),
 );
 
 it.effect.each([
@@ -613,7 +613,9 @@ it.effect.each([
       );
 
       expect(result).toEqual(RankComparisonJudgment.cases[expected].make({ rank: "species" }));
-    }).pipe(Effect.provide(classificationLayer(Classify({ label, probabilities })))),
+    }).pipe(
+      Effect.provide(classificationLayer(ProviderAnswers.Classify({ label, probabilities }))),
+    ),
 );
 
 it.effect.each([
@@ -637,7 +639,7 @@ it.effect.each([
     }).pipe(
       Effect.provide(
         classificationLayer(
-          Classify({
+          ProviderAnswers.Classify({
             label: "equalSingle",
             probabilities: { equalSingle: support, disjoint: alternative, undetermined: 0 },
           }),
@@ -671,7 +673,7 @@ it.effect.each([
   }).pipe(
     Effect.provide(
       classificationLayer(
-        Classify({
+        ProviderAnswers.Classify({
           label: "equalSingle",
           probabilities: { equalSingle: 0.6, disjoint: 0.4, undetermined: 0 },
         }),
@@ -691,7 +693,7 @@ it.effect("does not use provider-defined confidence as an acceptance gate", () =
   }).pipe(
     Effect.provide(
       classificationLayer(
-        Classify({
+        ProviderAnswers.Classify({
           label: "equalSingle",
           confidence: 0,
           probabilities: { equalSingle: 0.97, disjoint: 0.02, undetermined: 0.01 },
@@ -734,7 +736,7 @@ it.effect("passes all supplied metadata to the model without adding missing fiel
 
         return Effect.succeed({
           answers: {
-            comparison: Classify({
+            comparison: ProviderAnswers.Classify({
               label: "undetermined",
               probabilities: {
                 equalSingle: 0,
@@ -797,7 +799,7 @@ it.effect("keeps invalid provider output in the error channel", () =>
   }).pipe(
     Effect.provide(
       classificationLayer(
-        Classify({
+        ProviderAnswers.Classify({
           label: "equalSingle",
           probabilities: { equalSingle: 0.9, disjoint: 0.9, undetermined: 0 },
         }),
@@ -819,7 +821,7 @@ it.effect("reports a left-side diagnosis even when the other record is unidentif
   }).pipe(
     Effect.provide(
       classificationLayer(
-        Classify({
+        ProviderAnswers.Classify({
           label: "multipleLeft",
           probabilities: {
             equalSingle: 0,
@@ -851,7 +853,7 @@ it.effect.each([
   }).pipe(
     Effect.provide(
       classificationLayer(
-        Classify({
+        ProviderAnswers.Classify({
           label,
           probabilities: { equalSingle: 0, disjoint: 0, undetermined: 0, [label]: 1 },
         }),
@@ -924,7 +926,7 @@ it.effect.each([
     );
 
     expect(result).toEqual(expected);
-  }).pipe(Effect.provide(classificationLayer(Classify({ label, probabilities })))),
+  }).pipe(Effect.provide(classificationLayer(ProviderAnswers.Classify({ label, probabilities })))),
 );
 
 it.effect("uses the leading diagnosis side even when another side was selected", () =>
@@ -943,7 +945,7 @@ it.effect("uses the leading diagnosis side even when another side was selected",
   }).pipe(
     Effect.provide(
       classificationLayer(
-        Classify({
+        ProviderAnswers.Classify({
           label: "multipleLeft",
           probabilities: {
             equalSingle: 0,
@@ -978,7 +980,7 @@ it.effect.each([
     }).pipe(
       Effect.provide(
         classificationLayer(
-          Classify({
+          ProviderAnswers.Classify({
             label,
             probabilities: {
               equalSingle: 0,
