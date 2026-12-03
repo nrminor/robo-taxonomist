@@ -783,13 +783,6 @@ it.effect(
 
       expect(Result.isFailure(result.outcome)).toBe(true);
 
-      const expectedRow = {
-        record: "A17",
-        judgment: Documents.MembershipJudgment.cases.Member.make({}),
-      };
-
-      const expectedText = yield* TestJson.encode(expectedRow);
-      expect(result.stdout).toEqual([expectedText]);
       expect(result.stdout).toEqual(['{"record":"A17","judgment":{"_tag":"Member"}}']);
       const stderr = yield* TestJson.encode(result.stderr);
       expect(stderr).toContain("unusable answer");
@@ -971,13 +964,6 @@ it.effect("handles the empty target through the native primitive without a provi
 
     expect(Result.isSuccess(result.outcome)).toBe(true);
 
-    const expectedRow = {
-      record: "A17",
-      judgment: Documents.MembershipJudgment.cases.NotMember.make({}),
-    };
-
-    const expectedText = yield* TestJson.encode(expectedRow);
-    expect(result.stdout).toEqual([expectedText]);
     expect(result.stdout).toEqual(['{"record":"A17","judgment":{"_tag":"NotMember"}}']);
     expect(result.requests).toEqual([]);
   }),
