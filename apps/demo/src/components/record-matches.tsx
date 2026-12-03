@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Array, Option } from "effect";
 import { TaxonMatchJudgment } from "robo-taxonomist";
@@ -56,69 +56,22 @@ export const RecordMatches = ({ findings }: { readonly findings: Display.PanelFi
         aria-label="Sample records and selected-record matches"
       >
         <ul className={styles.recordList}>
-          {findings.records.map(({ record, acceptedTargets, matches }) => {
-            let result;
-
-            if (acceptedTargets.size > 0) {
-              result = { label: "Classified", style: { color: "var(--color-matched)" } };
-            } else if (
-              matches.some((match) => TaxonMatchJudgment.guards.Undetermined(match.judgment))
-            ) {
-              result = { label: "Unresolved", style: { color: "var(--color-uncertain)" } };
-            } else {
-              result = { label: "No matches", style: { color: "var(--color-unmatched)" } };
-            }
-
-            const active = record.id === selectedId;
-            const share = Display.formatSampleShare(record.abundance);
-
-            return (
-              <li
-                key={record.id}
-                className={`${styles.recordItem} ${active ? styles.selected : ""}`}
-              >
-                <button
-                  type="button"
-                  className={styles.record}
-                  aria-pressed={active}
-                  ref={active ? selectedButton : undefined}
-                  aria-label={`${record.name}, ${share} of sample. ${result.label}. ${active ? "Clear selection" : "Select record"}`}
-                  onClick={() =>
-                    active
-                      ? clear()
-                      : setSelection(Option.some({ recordId: record.id, origin: "record" }))
-                  }
-                >
-                  <span className={styles.recordName}>
-                    {record.name}
-                    <span className={styles.recordKind}>
-                      {Display.recordKindLabel(record.kind)}
-                    </span>
-                  </span>
-                  <span className={styles.abundance}>{share}</span>
-                  <span className={styles.badge} style={result.style}>
-                    {result.label}
-                  </span>
-                </button>
-                {active && (
-                  <div className={styles.actions}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        heading.current?.scrollIntoView({ block: "start", behavior: "instant" });
-                        heading.current?.focus({ preventScroll: true });
-                      }}
-                    >
-                      View answer details
-                    </button>
-                    <button type="button" onClick={clear}>
-                      Clear selection
-                    </button>
-                  </div>
-                )}
-              </li>
-            );
-          })}
+          {findings.records.map((finding) => (
+            <RecordRow
+              key={finding.record.id}
+              finding={finding}
+              active={finding.record.id === selectedId}
+              selectedButton={selectedButton}
+              onSelect={() =>
+                setSelection(Option.some({ recordId: finding.record.id, origin: "record" }))
+              }
+              onClear={clear}
+              onViewDetails={() => {
+                heading.current?.scrollIntoView({ block: "start", behavior: "instant" });
+                heading.current?.focus({ preventScroll: true });
+              }}
+            />
+          ))}
         </ul>
         {Option.match(maybeSelected, {
           onNone: () => null,
@@ -138,5 +91,66 @@ export const RecordMatches = ({ findings }: { readonly findings: Display.PanelFi
         })}
       </div>
     </section>
+  );
+};
+
+const RecordRow = ({
+  finding,
+  active,
+  selectedButton,
+  onSelect,
+  onClear,
+  onViewDetails,
+}: {
+  readonly finding: Display.RecordFinding;
+  readonly active: boolean;
+  readonly selectedButton: RefObject<HTMLButtonElement | null>;
+  readonly onSelect: () => void;
+  readonly onClear: () => void;
+  readonly onViewDetails: () => void;
+}) => {
+  const { record, acceptedTargets, matches } = finding;
+  let result;
+
+  if (acceptedTargets.size > 0) {
+    result = { label: "Classified", style: { color: "var(--color-matched)" } };
+  } else if (matches.some((match) => TaxonMatchJudgment.guards.Undetermined(match.judgment))) {
+    result = { label: "Unresolved", style: { color: "var(--color-uncertain)" } };
+  } else {
+    result = { label: "No matches", style: { color: "var(--color-unmatched)" } };
+  }
+
+  const share = Display.formatSampleShare(record.abundance);
+
+  return (
+    <li className={`${styles.recordItem} ${active ? styles.selected : ""}`}>
+      <button
+        type="button"
+        className={styles.record}
+        aria-pressed={active}
+        ref={active ? selectedButton : undefined}
+        aria-label={`${record.name}, ${share} of sample. ${result.label}. ${active ? "Clear selection" : "Select record"}`}
+        onClick={active ? onClear : onSelect}
+      >
+        <span className={styles.recordName}>
+          {record.name}
+          <span className={styles.recordKind}>{Display.recordKindLabel(record.kind)}</span>
+        </span>
+        <span className={styles.abundance}>{share}</span>
+        <span className={styles.badge} style={result.style}>
+          {result.label}
+        </span>
+      </button>
+      {active && (
+        <div className={styles.actions}>
+          <button type="button" onClick={onViewDetails}>
+            View answer details
+          </button>
+          <button type="button" onClick={onClear}>
+            Clear selection
+          </button>
+        </div>
+      )}
+    </li>
   );
 };
