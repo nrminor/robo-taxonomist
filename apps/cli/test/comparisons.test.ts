@@ -16,9 +16,7 @@ import {
 import { Command } from "effect/cli";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestConsole } from "effect/testing";
-import { TaxonName, TaxonSet } from "robo-taxonomist";
 import { cli } from "../src/cli.ts";
-import * as Documents from "../src/documents.ts";
 import * as TestJson from "./Json.ts";
 
 const wireRequest = Schema.fromJsonString(
@@ -216,31 +214,31 @@ it.effect.each([
   {
     choice: "different",
     row: "DifferentTaxa\t",
-    native: Documents.IdentityJudgment.cases.DifferentTaxa.make({}),
+    expectedJson: '{"_tag":"DifferentTaxa"}',
   },
   {
     choice: "undetermined",
     row: "Undetermined\t",
-    native: Documents.IdentityJudgment.cases.Undetermined.make({}),
+    expectedJson: '{"_tag":"Undetermined"}',
   },
   {
     choice: "multipleLeft",
     row: "MultipleTaxa\tleft",
-    native: Documents.IdentityJudgment.cases.MultipleTaxa.make({ side: "left" }),
+    expectedJson: '{"_tag":"MultipleTaxa","side":"left"}',
   },
   {
     choice: "multipleRight",
     row: "MultipleTaxa\tright",
-    native: Documents.IdentityJudgment.cases.MultipleTaxa.make({ side: "right" }),
+    expectedJson: '{"_tag":"MultipleTaxa","side":"right"}',
   },
   {
     choice: "multipleBoth",
     row: "MultipleTaxa\tboth",
-    native: Documents.IdentityJudgment.cases.MultipleTaxa.make({ side: "both" }),
+    expectedJson: '{"_tag":"MultipleTaxa","side":"both"}',
   },
 ])(
   "retains native identity outcomes without turning them into failures: $choice",
-  ({ choice, row, native }) =>
+  ({ choice, row, expectedJson }) =>
     Effect.gen(function* () {
       const reply = {
         ...identityReply,
@@ -263,8 +261,7 @@ it.effect.each([
       expect(text.stdout).toEqual(["judgment\tside", row]);
       const json = yield* invoke([...args, "--format", "json"], { reply });
       expect(Result.isSuccess(json.outcome)).toBe(true);
-      const nativeText = yield* TestJson.encode(native);
-      expect(json.stdout).toEqual([nativeText]);
+      expect(json.stdout).toEqual([expectedJson]);
       const wire = yield* TestJson.decode(Array.head(json.stdout).pipe(Option.getOrThrow));
       expect(wire).toHaveProperty("_tag", row.split("\t")[0]);
     }),
@@ -468,16 +465,12 @@ it.effect("quotes delimiter-bearing clarification text and preserves it in struc
     );
     const json = yield* invoke([...args, "--format", "json"], { reply });
     expect(Result.isSuccess(json.outcome)).toBe(true);
-    const expectedTaxon = TaxonSet.of(TaxonName.make("Quercus\tFagus"));
 
-    const expectedJudgment = Documents.SetRelationJudgment.cases.MultipleTaxaInSet.make({
-      relation: "subset",
-      side: "left",
-      taxon: expectedTaxon,
-    });
+    const expectedJson =
+      '{"_tag":"MultipleTaxaInSet","relation":"subset","side":"left",' +
+      '"taxon":{"_tag":"Taxon","record":{"scientificName":"Quercus\\tFagus"}}}';
 
-    const expectedText = yield* TestJson.encode(expectedJudgment);
-    expect(json.stdout).toEqual([expectedText]);
+    expect(json.stdout).toEqual([expectedJson]);
     const wire = yield* TestJson.decode(Array.head(json.stdout).pipe(Option.getOrThrow));
     expect(wire).toHaveProperty("_tag", "MultipleTaxaInSet");
     expect(wire).toHaveProperty("taxon._tag", "Taxon");
@@ -489,31 +482,31 @@ it.effect.each([
   {
     relation: "subset",
     tag: "Yes",
-    native: Documents.SetRelationJudgment.cases.Yes.make({ relation: "subset" }),
+    expectedJson: '{"_tag":"Yes","relation":"subset"}',
   },
   {
     relation: "proper-subset",
     tag: "Yes",
-    native: Documents.SetRelationJudgment.cases.Yes.make({ relation: "proper-subset" }),
+    expectedJson: '{"_tag":"Yes","relation":"proper-subset"}',
   },
   {
     relation: "equivalent",
     tag: "No",
-    native: Documents.SetRelationJudgment.cases.No.make({ relation: "equivalent" }),
+    expectedJson: '{"_tag":"No","relation":"equivalent"}',
   },
   {
     relation: "overlap",
     tag: "Yes",
-    native: Documents.SetRelationJudgment.cases.Yes.make({ relation: "overlap" }),
+    expectedJson: '{"_tag":"Yes","relation":"overlap"}',
   },
   {
     relation: "disjoint",
     tag: "No",
-    native: Documents.SetRelationJudgment.cases.No.make({ relation: "disjoint" }),
+    expectedJson: '{"_tag":"No","relation":"disjoint"}',
   },
 ])(
   "preserves the native question and answer for set relation $relation",
-  ({ relation, native, tag }) =>
+  ({ relation, expectedJson, tag }) =>
     Effect.gen(function* () {
       const result = yield* invoke(
         [
@@ -551,8 +544,7 @@ it.effect.each([
       );
 
       expect(Result.isSuccess(result.outcome)).toBe(true);
-      const nativeText = yield* TestJson.encode(native);
-      expect(result.stdout).toEqual([nativeText]);
+      expect(result.stdout).toEqual([expectedJson]);
       const wire = yield* TestJson.decode(Array.head(result.stdout).pipe(Option.getOrThrow));
       expect(wire).toHaveProperty("_tag", tag);
       expect(result.requests).toHaveLength(1);
@@ -630,20 +622,11 @@ it.effect("encodes ID-only clarification targets without extra metadata in JSON"
     const json = yield* invoke([...args, "--format", "json"], { reply });
     expect(Result.isSuccess(json.outcome)).toBe(true);
 
-    const expectedTaxon = TaxonSet.of(
-      Documents.RecordDocument.make({
-        taxonId: { taxonomy: "ncbi", id: "123", release: "2026" },
-      }),
-    );
+    const expectedJson =
+      '{"_tag":"MultipleTaxaInSet","relation":"overlap","side":"right",' +
+      '"taxon":{"_tag":"Taxon","record":{"taxonId":{"taxonomy":"ncbi","id":"123","release":"2026"}}}}';
 
-    const expectedJudgment = Documents.SetRelationJudgment.cases.MultipleTaxaInSet.make({
-      relation: "overlap",
-      side: "right",
-      taxon: expectedTaxon,
-    });
-
-    const expectedText = yield* TestJson.encode(expectedJudgment);
-    expect(json.stdout).toEqual([expectedText]);
+    expect(json.stdout).toEqual([expectedJson]);
     const wire = yield* TestJson.decode(Array.head(json.stdout).pipe(Option.getOrThrow));
     expect(wire).toHaveProperty("_tag", "MultipleTaxaInSet");
     expect(wire).toHaveProperty("relation", "overlap");
@@ -671,47 +654,54 @@ it.effect.each([
     choice: "properSuperset",
     probabilities: { properSuperset: 1 },
     tag: "PartlyContained",
-    native: Documents.ContainmentJudgment.cases.PartlyContained.make({}),
+    expectedJson: '{"_tag":"PartlyContained"}',
+    row: "PartlyContained\t",
   },
   {
     choice: "disjoint",
     probabilities: { disjoint: 1 },
     tag: "Disjoint",
-    native: Documents.ContainmentJudgment.cases.Disjoint.make({}),
+    expectedJson: '{"_tag":"Disjoint"}',
+    row: "Disjoint\t",
   },
   {
     choice: "disjoint",
     probabilities: { disjoint: 0.5, properSuperset: 0.5 },
     tag: "NotContained",
-    native: Documents.ContainmentJudgment.cases.NotContained.make({}),
+    expectedJson: '{"_tag":"NotContained"}',
+    row: "NotContained\t",
   },
   {
     choice: "undetermined",
     probabilities: { undetermined: 1 },
     tag: "Undetermined",
-    native: Documents.ContainmentJudgment.cases.Undetermined.make({}),
+    expectedJson: '{"_tag":"Undetermined"}',
+    row: "Undetermined\t",
   },
   {
     choice: "multipleBoth",
     probabilities: { multipleBoth: 1 },
     tag: "MultipleTaxa",
-    native: Documents.ContainmentJudgment.cases.MultipleTaxa.make({ side: "both" }),
+    expectedJson: '{"_tag":"MultipleTaxa","side":"both"}',
+    row: "MultipleTaxa\tboth",
   },
   {
     choice: "multipleLeft",
     probabilities: { multipleLeft: 1 },
     tag: "MultipleTaxa",
-    native: Documents.ContainmentJudgment.cases.MultipleTaxa.make({ side: "left" }),
+    expectedJson: '{"_tag":"MultipleTaxa","side":"left"}',
+    row: "MultipleTaxa\tleft",
   },
   {
     choice: "multipleRight",
     probabilities: { multipleRight: 1 },
     tag: "MultipleTaxa",
-    native: Documents.ContainmentJudgment.cases.MultipleTaxa.make({ side: "right" }),
+    expectedJson: '{"_tag":"MultipleTaxa","side":"right"}',
+    row: "MultipleTaxa\tright",
   },
 ])(
-  "retains native containment judgments, including broader answers: $native",
-  ({ choice, probabilities, native, tag }) =>
+  "retains native containment judgments, including broader answers: $expectedJson",
+  ({ choice, probabilities, expectedJson, tag, row }) =>
     Effect.gen(function* () {
       const reply = {
         model: "fixture-model",
@@ -734,14 +724,12 @@ it.effect.each([
       const args = ["cmp", "within", "Quercus", "Fagaceae", "--model", "custom/model"];
       const result = yield* invoke([...args, "--format", "json"], { reply });
       expect(Result.isSuccess(result.outcome)).toBe(true);
-      const nativeText = yield* TestJson.encode(native);
-      expect(result.stdout).toEqual([nativeText]);
+      expect(result.stdout).toEqual([expectedJson]);
       const wire = yield* TestJson.decode(Array.head(result.stdout).pipe(Option.getOrThrow));
       expect(wire).toHaveProperty("_tag", tag);
       const text = yield* invoke([...args, "--no-header"], { reply });
       expect(Result.isSuccess(text.outcome)).toBe(true);
-      const expectedSide = "side" in native ? native.side : "";
-      expect(text.stdout).toEqual([`${native._tag}\t${expectedSide}`]);
+      expect(text.stdout).toEqual([row]);
     }),
 );
 
@@ -750,80 +738,82 @@ it.effect.each([
     choice: "equalMultiple",
     probabilities: { equalMultiple: 1 },
     tag: "SameMultipleTaxaAtRank",
-    native: Documents.RankJudgment.cases.SameMultipleTaxaAtRank.make({ rank: "species" }),
+    expectedJson: '{"_tag":"SameMultipleTaxaAtRank","rank":"species"}',
+    row: "SameMultipleTaxaAtRank\tspecies\t",
   },
   {
     choice: "equalSingle",
     probabilities: { equalSingle: 0.5, equalMultiple: 0.5 },
     tag: "SameTaxaAtRank",
-    native: Documents.RankJudgment.cases.SameTaxaAtRank.make({ rank: "species" }),
+    expectedJson: '{"_tag":"SameTaxaAtRank","rank":"species"}',
+    row: "SameTaxaAtRank\tspecies\t",
   },
   {
     choice: "properSubset",
     probabilities: { properSubset: 1 },
     tag: "LeftTaxaWithinRightAtRank",
-    native: Documents.RankJudgment.cases.LeftTaxaWithinRightAtRank.make({ rank: "species" }),
+    expectedJson: '{"_tag":"LeftTaxaWithinRightAtRank","rank":"species"}',
+    row: "LeftTaxaWithinRightAtRank\tspecies\t",
   },
   {
     choice: "properSuperset",
     probabilities: { properSuperset: 1 },
     tag: "RightTaxaWithinLeftAtRank",
-    native: Documents.RankJudgment.cases.RightTaxaWithinLeftAtRank.make({ rank: "species" }),
+    expectedJson: '{"_tag":"RightTaxaWithinLeftAtRank","rank":"species"}',
+    row: "RightTaxaWithinLeftAtRank\tspecies\t",
   },
   {
     choice: "partialOverlap",
     probabilities: { partialOverlap: 1 },
     tag: "PartlySharedTaxaAtRank",
-    native: Documents.RankJudgment.cases.PartlySharedTaxaAtRank.make({ rank: "species" }),
+    expectedJson: '{"_tag":"PartlySharedTaxaAtRank","rank":"species"}',
+    row: "PartlySharedTaxaAtRank\tspecies\t",
   },
   {
     choice: "disjoint",
     probabilities: { disjoint: 1 },
     tag: "NoSharedTaxaAtRank",
-    native: Documents.RankJudgment.cases.NoSharedTaxaAtRank.make({ rank: "species" }),
+    expectedJson: '{"_tag":"NoSharedTaxaAtRank","rank":"species"}',
+    row: "NoSharedTaxaAtRank\tspecies\t",
   },
   {
     choice: "disjoint",
     probabilities: { disjoint: 0.5, partialOverlap: 0.5 },
     tag: "DifferentTaxaAtRank",
-    native: Documents.RankJudgment.cases.DifferentTaxaAtRank.make({ rank: "species" }),
+    expectedJson: '{"_tag":"DifferentTaxaAtRank","rank":"species"}',
+    row: "DifferentTaxaAtRank\tspecies\t",
   },
   {
     choice: "undetermined",
     probabilities: { undetermined: 1 },
     tag: "Undetermined",
-    native: Documents.RankJudgment.cases.Undetermined.make({ rank: "species" }),
+    expectedJson: '{"_tag":"Undetermined","rank":"species"}',
+    row: "Undetermined\tspecies\t",
   },
   {
     choice: "multipleRight",
     probabilities: { multipleRight: 1 },
     tag: "MultipleTaxaAtRank",
-    native: Documents.RankJudgment.cases.MultipleTaxaAtRank.make({
-      rank: "species",
-      side: "right",
-    }),
+    expectedJson: '{"_tag":"MultipleTaxaAtRank","rank":"species","side":"right"}',
+    row: "MultipleTaxaAtRank\tspecies\tright",
   },
   {
     choice: "multipleLeft",
     probabilities: { multipleLeft: 1 },
     tag: "MultipleTaxaAtRank",
-    native: Documents.RankJudgment.cases.MultipleTaxaAtRank.make({
-      rank: "species",
-      side: "left",
-    }),
+    expectedJson: '{"_tag":"MultipleTaxaAtRank","rank":"species","side":"left"}',
+    row: "MultipleTaxaAtRank\tspecies\tleft",
   },
   {
     choice: "multipleBoth",
     probabilities: { multipleBoth: 1 },
     tag: "MultipleTaxaAtRank",
-    native: Documents.RankJudgment.cases.MultipleTaxaAtRank.make({
-      rank: "species",
-      side: "both",
-    }),
+    expectedJson: '{"_tag":"MultipleTaxaAtRank","rank":"species","side":"both"}',
+    row: "MultipleTaxaAtRank\tspecies\tboth",
   },
 ])(
-  "retains native rank judgments and rank context: $native",
-  ({ choice, probabilities, native, tag }) =>
+  "retains native rank judgments and rank context: $expectedJson",
+  ({ choice, probabilities, expectedJson, tag, row }) =>
     Effect.gen(function* () {
       const reply = {
         model: "fixture-model",
@@ -850,14 +840,12 @@ it.effect.each([
 
       const result = yield* invoke([...args, "--format", "json"], { reply });
       expect(Result.isSuccess(result.outcome)).toBe(true);
-      const nativeText = yield* TestJson.encode(native);
-      expect(result.stdout).toEqual([nativeText]);
+      expect(result.stdout).toEqual([expectedJson]);
       const wire = yield* TestJson.decode(Array.head(result.stdout).pipe(Option.getOrThrow));
       expect(wire).toHaveProperty("_tag", tag);
       const text = yield* invoke([...args, "--no-header"], { reply });
       expect(Result.isSuccess(text.outcome)).toBe(true);
-      const expectedSide = "side" in native ? native.side : "";
-      expect(text.stdout).toEqual([`${native._tag}\tspecies\t${expectedSide}`]);
+      expect(text.stdout).toEqual([row]);
     }),
 );
 
