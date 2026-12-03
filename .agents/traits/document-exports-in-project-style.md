@@ -3,8 +3,12 @@ name: document-exports-in-project-style
 subject: JSDoc for exported symbols
 requirement: Every exported symbol must have a JSDoc docstring at its
   declaration or re-export. Explain what callers need to know in simple technical
-  English. Follow comparable project docstrings for JSDoc tags and their order,
-  including `@since`, `@category`, and `@example` where the project uses them.
+  English. Follow the documentation conventions of the relevant package and API.
+  Distinguish published library exports from exports used between application
+  modules. A TypeScript export alone does not make a symbol part of the published
+  API. Require tags only where that API's documentation conventions require them.
+  Add examples when they explain meaningful caller behavior or constraints;
+  do not require an example merely because a symbol is exported.
   Preserve the original introduction version when moving an existing export.
   Use supported imports and realistic calls in examples. Before handing off
   new or changed export documentation, have a separate agent compare it with
