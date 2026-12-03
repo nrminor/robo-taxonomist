@@ -132,6 +132,7 @@ it.effect("preserves the locked record weights and ordered broad and focused com
           ).length === 1,
       ),
     ).toBe(true);
+
     const focused = yield* classifyPanel("focused");
 
     const outsideSpecies = Array.findFirst(focused.rows, (row) => row.recordId === "r03").pipe(

@@ -64,6 +64,7 @@ const invoke = (args: readonly string[], replies: readonly object[] = [fixtureRe
 
           const payload = yield* Schema.decodeEffect(wireRequest)(text);
           payloads.push(payload);
+
           const reply = Array.get(replies, requests).pipe(Option.getOrElse(() => fixtureReply));
           requests++;
           const body = yield* TestJson.encode(reply);
