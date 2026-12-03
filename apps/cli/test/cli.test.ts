@@ -619,18 +619,11 @@ it.effect("constructs a directed difference from explicit left and right targets
 
     expect(result).toMatchObject({ code: 0, stderr: "" });
 
-    const expectedLeft = Documents.SetDocument.cases.Taxon.make({
-      record: Documents.RecordDocument.make({ scientificName: TaxonName.make("Fagaceae") }),
-    });
-
-    const expectedRight = Documents.SetDocument.cases.Taxon.make({
-      record: Documents.RecordDocument.make({ scientificName: TaxonName.make("Quercus") }),
-    });
-
-    const expectedDifference = Documents.SetDocument.cases.Difference.make({
-      left: expectedLeft,
-      right: expectedRight,
-    });
+    const expectedDifference = yield* TestJson.decode(`{
+      "_tag": "Difference",
+      "left": { "_tag": "Taxon", "record": { "scientificName": "Fagaceae" } },
+      "right": { "_tag": "Taxon", "record": { "scientificName": "Quercus" } }
+    }`);
 
     const decoded = yield* TestJson.decode(result.stdout);
     expect(decoded).toEqual(expectedDifference);
@@ -653,13 +646,13 @@ it.effect("unions two supplied set operands without simplifying repeated targets
 
     expect(result).toMatchObject({ code: 0, stderr: "" });
 
-    const expectedOak = Documents.SetDocument.cases.Taxon.make({
-      record: Documents.RecordDocument.make({ scientificName: TaxonName.make("Quercus") }),
-    });
-
-    const expected = Documents.SetDocument.cases.Union.make({
-      operands: [expectedOak, expectedOak],
-    });
+    const expected = yield* TestJson.decode(`{
+      "_tag": "Union",
+      "operands": [
+        { "_tag": "Taxon", "record": { "scientificName": "Quercus" } },
+        { "_tag": "Taxon", "record": { "scientificName": "Quercus" } }
+      ]
+    }`);
 
     const decoded = yield* TestJson.decode(result.stdout);
     expect(decoded).toEqual(expected);
@@ -679,17 +672,13 @@ it.effect("intersects sets while retaining their native binary structure", () =>
 
     expect(result).toMatchObject({ code: 0, stderr: "" });
 
-    const expectedLeft = Documents.SetDocument.cases.Taxon.make({
-      record: Documents.RecordDocument.make({ scientificName: TaxonName.make("Fagaceae") }),
-    });
-
-    const expectedRight = Documents.SetDocument.cases.Taxon.make({
-      record: Documents.RecordDocument.make({ scientificName: TaxonName.make("Quercus") }),
-    });
-
-    const expectedIntersection = Documents.SetDocument.cases.Intersection.make({
-      operands: [expectedLeft, expectedRight],
-    });
+    const expectedIntersection = yield* TestJson.decode(`{
+      "_tag": "Intersection",
+      "operands": [
+        { "_tag": "Taxon", "record": { "scientificName": "Fagaceae" } },
+        { "_tag": "Taxon", "record": { "scientificName": "Quercus" } }
+      ]
+    }`);
 
     const decoded = yield* TestJson.decode(result.stdout);
     expect(decoded).toEqual(expectedIntersection);
