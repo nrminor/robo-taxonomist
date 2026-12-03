@@ -5,7 +5,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { Array, Effect, FileSystem, Option, Result, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { RecordLabel, TaxonName } from "robo-taxonomist";
+import { TaxonName } from "robo-taxonomist";
 import * as Documents from "../src/documents.ts";
 import appPackage from "../package.json" with { type: "json" };
 import * as TestJson from "./Json.ts";
@@ -549,12 +549,10 @@ it.effect("uses a named file's JSON suffix unless an explicit encoding overrides
     const detected = yield* run(["set", "create", "--targets-file", path]);
     expect(detected).toMatchObject({ code: 0, stderr: "" });
 
-    const expectedDetected = Documents.SetDocument.cases.Taxon.make({
-      record: Documents.RecordDocument.make({
-        label: RecordLabel.make("Voucher A17"),
-        abundance: 3,
-      }),
-    });
+    const expectedDetected = yield* TestJson.decode(`{
+      "_tag": "Taxon",
+      "record": { "label": "Voucher A17", "abundance": 3 }
+    }`);
 
     const decodedDetected = yield* TestJson.decode(detected.stdout);
     expect(decodedDetected).toEqual(expectedDetected);
@@ -570,11 +568,10 @@ it.effect("uses a named file's JSON suffix unless an explicit encoding overrides
 
     expect(overridden).toMatchObject({ code: 0, stderr: "" });
 
-    const expectedOverridden = Documents.SetDocument.cases.Taxon.make({
-      record: Documents.RecordDocument.make({
-        scientificName: TaxonName.make('[{"label":"Voucher A17","abundance":3}]'),
-      }),
-    });
+    const expectedOverridden = yield* TestJson.decode(String.raw`{
+      "_tag": "Taxon",
+      "record": { "scientificName": "[{\"label\":\"Voucher A17\",\"abundance\":3}]" }
+    }`);
 
     const decodedOverridden = yield* TestJson.decode(overridden.stdout);
     expect(decodedOverridden).toEqual(expectedOverridden);
@@ -715,24 +712,20 @@ it.effect("reads identifying target records from a JSONL file without dropping m
     const result = yield* run(["set", "create", "--targets-file", path]);
     expect(result).toMatchObject({ code: 0, stderr: "" });
 
-    const expectedOak = Documents.SetDocument.cases.Taxon.make({
-      record: Documents.RecordDocument.make({
-        scientificName: TaxonName.make("Quercus"),
-        notes: [1, null],
-      }),
-    });
-
-    const expectedBeech = Documents.SetDocument.cases.Taxon.make({
-      record: Documents.RecordDocument.make({
-        label: RecordLabel.make("voucher"),
-        scientificName: TaxonName.make("Fagus"),
-        observed: { sample: "B" },
-      }),
-    });
-
-    const expected = Documents.SetDocument.cases.Union.make({
-      operands: [expectedOak, expectedBeech],
-    });
+    const expected = yield* TestJson.decode(`{
+      "_tag": "Union",
+      "operands": [
+        { "_tag": "Taxon", "record": { "scientificName": "Quercus", "notes": [1, null] } },
+        {
+          "_tag": "Taxon",
+          "record": {
+            "label": "voucher",
+            "scientificName": "Fagus",
+            "observed": { "sample": "B" }
+          }
+        }
+      ]
+    }`);
 
     const decoded = yield* TestJson.decode(result.stdout);
     expect(decoded).toEqual(expected);
