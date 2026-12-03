@@ -593,6 +593,7 @@ it.effect.each([
     "cycle",
     () => {
       const branch = TaxonSet.union(TaxonSet.empty(), TaxonSet.empty());
+      // Approved exception: create a cycle in a nominal graph to test rejection before transport.
       Object.assign(branch, { operands: [branch] });
 
       return branch;
@@ -614,6 +615,7 @@ it.effect.each([
     "empty operands",
     () => {
       const branch = TaxonSet.union(TaxonSet.empty(), TaxonSet.empty());
+      // Approved exception: empty a nominal union to test rejection before transport.
       Object.assign(branch, { operands: [] });
 
       return branch;
@@ -623,6 +625,7 @@ it.effect.each([
     "primitive child",
     () => {
       const branch = TaxonSet.difference(TaxonSet.empty(), TaxonSet.empty());
+      // Approved exception: insert a primitive child into a nominal graph to test rejection before transport.
       Object.assign(branch, { right: 17 });
 
       return branch;

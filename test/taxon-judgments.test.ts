@@ -1048,7 +1048,10 @@ it.effect("provides shared target once and record facts once in singleton member
   }).pipe(Effect.provide(layer));
 });
 
-const scalarLayer = (key: string, answer: DecisionModel.ProviderClassifyAnswer) =>
+const scalarLayer = (
+  key: "identity" | "containment" | "record0",
+  answer: DecisionModel.ProviderClassifyAnswer,
+) =>
   Layer.effect(
     DecisionModel.DecisionModel,
     DecisionModel.make({
