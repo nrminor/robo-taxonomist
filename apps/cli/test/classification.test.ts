@@ -232,9 +232,9 @@ it.effect("emits one complete empty result with the supplied panel when there ar
       Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(line),
     );
 
-    const expectedPanel = Documents.SetDocument.cases.Taxon.make({
-      record: Documents.RecordDocument.make({ scientificName: TaxonName.make("Quercus") }),
-    });
+    const expectedPanel = yield* TestJson.decode(
+      '{"_tag":"Taxon","record":{"scientificName":"Quercus"}}',
+    );
 
     expect(wire).toEqual([
       {
@@ -324,21 +324,21 @@ it.effect.each([
     probabilities: { sameTaxon: 0, withinTaxon: 0, noMatch: 1, undetermined: 0 },
     judgment: "NotMatched",
     support: 1,
-    expectedJudgment: TaxonMatchJudgment.cases.NotMatched.make({ support: 1 }),
+    expectedJudgment: '{"_tag":"NotMatched","support":1}',
   },
   {
     choice: "undetermined",
     probabilities: { sameTaxon: 0, withinTaxon: 0, noMatch: 0, undetermined: 1 },
     judgment: "Undetermined",
     support: undefined,
-    expectedJudgment: TaxonMatchJudgment.cases.Undetermined.make({}),
+    expectedJudgment: '{"_tag":"Undetermined"}',
   },
   {
     choice: "sameTaxon",
     probabilities: { sameTaxon: 0.49, withinTaxon: 0.49, noMatch: 0.01, undetermined: 0.01 },
     judgment: "Undetermined",
     support: undefined,
-    expectedJudgment: TaxonMatchJudgment.cases.Undetermined.make({}),
+    expectedJudgment: '{"_tag":"Undetermined"}',
   },
 ])(
   "retains successful unranked $judgment outcomes and their complete answers",
@@ -363,16 +363,17 @@ it.effect.each([
       const text = yield* invoke([...args, "--no-header"], [reply]);
       expect(Result.isSuccess(text.outcome)).toBe(true);
       expect(text.stdout).toEqual([`A17\tQuercus\t${judgment}\t${support ?? ""}\t`]);
+
       const json = yield* invoke([...args, "--format", "jsonl"], [reply]);
       expect(Result.isSuccess(json.outcome)).toBe(true);
 
-      const wire = yield* Effect.forEach(json.stdout, (line) =>
-        Schema.decodeEffect(Schema.fromJsonString(Documents.Classification))(line),
+      const wire = yield* Effect.forEach(json.stdout, (line) => TestJson.decode(line));
+
+      const expectedTaxon = yield* TestJson.decode(
+        '{"_tag":"Taxon","record":{"scientificName":"Quercus"}}',
       );
 
-      const expectedTaxon = Documents.SetDocument.cases.Taxon.make({
-        record: Documents.RecordDocument.make({ scientificName: TaxonName.make("Quercus") }),
-      });
+      const expectedWireJudgment = yield* TestJson.decode(expectedJudgment);
 
       expect(wire).toEqual([
         {
@@ -384,7 +385,7 @@ it.effect.each([
                 {
                   record: "A17",
                   taxon: expectedTaxon,
-                  judgment: expectedJudgment,
+                  judgment: expectedWireJudgment,
                   answer: { label: choice, probabilities, confidence: 0.75 },
                 },
               ],
@@ -394,7 +395,7 @@ it.effect.each([
           usage: [{ inputTokens: 7, outputTokens: 3 }],
         },
       ]);
-      const raw = yield* TestJson.decode(Array.head(json.stdout).pipe(Option.getOrThrow));
+      const raw = Array.head(wire).pipe(Option.getOrThrow);
       expect(raw).toHaveProperty("panel._tag", "Taxon");
       expect(raw).toHaveProperty("records.0.taxa.0.taxon._tag", "Taxon");
       expect(raw).toHaveProperty("records.0.taxa.0.judgment._tag", judgment);

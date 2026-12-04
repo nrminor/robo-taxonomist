@@ -1015,10 +1015,27 @@ it.effect(
         metadata: { sample: ["A17", null] },
       });
 
-      const result = yield* client.sets.relation({
+      const [result, response] = yield* client.sets.relation({
         payload: { left, right },
         query: { relation: "overlap" },
+        responseMode: "decoded-and-response",
       });
+
+      const json = yield* response.json;
+
+      const expectedJson = yield* TestJson.decode(`{
+        "_tag": "MultipleTaxaInSet",
+        "relation": "overlap",
+        "side": "right",
+        "taxon": {
+          "_tag": "Taxon",
+          "record": { "taxonId": { "taxonomy": "ncbi", "id": "123", "release": "2026" } }
+        }
+      }`);
+
+      expect(json).toEqual(expectedJson);
+      expect(json).not.toHaveProperty("taxon.record.metadata");
+      expect(json).not.toHaveProperty("taxon.record.taxonId.curator");
 
       const expectedTaxon = TaxonSet.of(
         Documents.RecordDocument.make({
