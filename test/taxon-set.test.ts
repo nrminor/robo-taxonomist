@@ -1583,6 +1583,7 @@ it.effect(
             "right": 3
           }`),
           );
+
           const question = relationQuestion(decisions);
 
           const ExpectedCriteria = Schema.Struct({
