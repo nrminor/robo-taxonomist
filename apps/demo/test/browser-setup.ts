@@ -5,5 +5,5 @@ import "../src/app/globals.css";
 afterEach(async () => {
   await cleanup();
   localStorage.clear();
-  delete document.documentElement.dataset.theme;
+  document.documentElement.removeAttribute("data-theme");
 });

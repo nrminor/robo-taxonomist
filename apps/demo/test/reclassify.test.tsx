@@ -59,15 +59,21 @@ const expectPosts = async (
   expect(fetch).toHaveBeenCalledTimes(bodies.length);
 
   for (const [index, [input, init]] of fetch.mock.calls.entries()) {
-    const request = new Request(
-      new URL(
-        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
-        "http://localhost",
-      ),
-      init,
-    );
+    let inputUrl: string;
 
-    expect(new URL(request.url).pathname).toBe("/api/classify");
+    if (typeof input === "string") {
+      inputUrl = input;
+    } else if (input instanceof URL) {
+      inputUrl = input.href;
+    } else {
+      inputUrl = input.url;
+    }
+
+    const url = new URL(inputUrl, "http://localhost");
+    const request = new Request(url, init);
+
+    const requestUrl = new URL(request.url);
+    expect(requestUrl.pathname).toBe("/api/classify");
     expect(request.method).toBe("POST");
     // Compare the raw wire body: decoding could silently discard an unwanted refresh field.
     expect(await request.json()).toEqual(bodies[index]);
@@ -125,9 +131,11 @@ it("applies a complete hint note only on submission and retains the displayed ru
 });
 
 it("discards cancelled drafts and rejects whitespace without making a request", async () => {
-  const interactiveFetch = vi.fn<typeof globalThis.fetch>(() =>
-    Promise.reject(new Error("Unexpected inference while editing")),
-  );
+  const interactiveFetch = vi.fn<typeof globalThis.fetch>(() => {
+    const error = new Error("Unexpected inference while editing");
+
+    return Promise.reject(error);
+  });
 
   const { view, fetch } = await renderDemo(interactiveFetch);
   await expect.element(view.getByRole("region", { name: "Panel targets" })).toBeVisible();
@@ -193,7 +201,12 @@ it("carries submitted hints across panels and refreshes, retries their exact sna
   await expect
     .element(view.getByRole("region", { name: "Families, genera and species", exact: true }))
     .toBeVisible();
-  const reclassify = view.getByRole("button", { name: "Reclassify panel", exact: true });
+
+  const reclassify = view.getByRole("button", {
+    name: "Reclassify panel",
+    exact: true,
+  });
+
   await reclassify.click();
   await refresh.started;
   expect(interactiveFetch).toHaveBeenCalledTimes(3);
@@ -231,9 +244,11 @@ it("carries submitted hints across panels and refreshes, retries their exact sna
 it("keeps reclassification focusable but disabled until the initial results arrive", async () => {
   const initial = Promise.withResolvers<Schema.Json>();
 
-  const interactiveFetch = vi.fn<typeof globalThis.fetch>(() =>
-    Promise.reject(new Error("Unexpected reclassification during the initial request")),
-  );
+  const interactiveFetch = vi.fn<typeof globalThis.fetch>(() => {
+    const error = new Error("Unexpected reclassification during the initial request");
+
+    return Promise.reject(error);
+  });
 
   const { view, fetch } = await renderDemo(interactiveFetch, initial.promise);
   const button = view.getByRole("button", { name: "Reclassify panel", exact: true });
@@ -257,7 +272,11 @@ it("posts a fresh Broad request once and retains the mounted chart while it is p
   const { view, fetch } = await renderDemo(interactiveFetch);
   const targets = view.getByRole("region", { name: "Panel targets" });
   await expect.element(targets).toBeVisible();
-  const figure = targets.getByRole("figure", { name: "Count abundance for each target" });
+
+  const figure = targets.getByRole("figure", {
+    name: "Count abundance for each target",
+  });
+
   const originalFigure = figure.element();
   const originalValues = chartValues(originalFigure);
   expect(originalValues).toHaveLength(6);
@@ -350,7 +369,11 @@ it("retains results after a fresh request fails and retries the same refresh ope
   const { view, fetch } = await renderDemo(interactiveFetch);
   const targets = view.getByRole("region", { name: "Panel targets" });
   await expect.element(targets).toBeVisible();
-  const figure = targets.getByRole("figure", { name: "Count abundance for each target" });
+
+  const figure = targets.getByRole("figure", {
+    name: "Count abundance for each target",
+  });
+
   const originalFigure = figure.element();
   const originalValues = chartValues(originalFigure);
   await view.getByRole("button", { name: "Reclassify panel", exact: true }).click();

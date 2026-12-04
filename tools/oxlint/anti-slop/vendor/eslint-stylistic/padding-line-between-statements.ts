@@ -664,7 +664,10 @@ export default function createPaddingLineRule(options: RuleOptions): CreateRule 
 
         if (!isSelectorOption(option)) return;
 
-        selectorMatchedNodes.set(option.selector, new Set());
+        const selector = option.selector;
+        const matchedNodes = new Set<ASTNode>();
+
+        selectorMatchedNodes.set(selector, matchedNodes);
       }
 
       for (const configure of options) {

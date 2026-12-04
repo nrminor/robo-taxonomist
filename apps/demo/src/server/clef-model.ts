@@ -6,10 +6,7 @@ import {
   Context,
   Data,
   Effect,
-  Equal,
   Function,
-  HashMap,
-  HashSet,
   Layer,
   Match,
   Option,
@@ -66,6 +63,17 @@ const ClefRequest = Schema.Struct({
 
 const encodeClefRequest = Schema.encodeUnknownEffect(ClefRequest);
 
+const QuestionSlots = Schema.Record(
+  Schema.String,
+  Schema.Unknown.pipe(
+    Schema.overrideToEquivalence<typeof Schema.Unknown>(() => Function.constTrue),
+  ),
+);
+
+const hasValidQuestionCount = Schema.is(QuestionSlots.check(Schema.isBetweenProperties(1, 64)));
+
+const sameQuestionIds = Schema.toEquivalence(QuestionSlots);
+
 const isInvalidQuestion = Predicate.not(Schema.is(ProviderQuestion));
 
 const probabilities = Schema.Record(Schema.String, probability);
@@ -95,6 +103,8 @@ const ClefAnswer = ClefChoice.pipe(
   ),
 );
 
+const decodeAnswers = Schema.decodeUnknownEffect(Schema.Record(Schema.String, ClefAnswer));
+
 const responseSchema = Schema.Struct({
   success: Schema.Literal(true),
   result: Schema.Struct({
@@ -117,12 +127,15 @@ export class ClefRequestCause extends Context.Service<
   Cause.Cause<Schema.SchemaError | HttpBody.HttpBodyError>
 >()("demo/ClefRequestCause") {}
 
-const invalidRequest = (description: string) =>
-  AiError.make({
+const invalidRequest = (description: string) => {
+  const reason = new AiError.InvalidRequestError({ description });
+
+  return AiError.make({
     module: "ClefModel",
     method: "decide",
-    reason: new AiError.InvalidRequestError({ description }),
+    reason,
   });
+};
 
 const mapInvalidRequest = (description: string) =>
   Effect.catchCause((cause: Cause.Cause<Schema.SchemaError | HttpBody.HttpBodyError>) => {
@@ -134,14 +147,17 @@ const mapInvalidRequest = (description: string) =>
     return Effect.failCause(annotated);
   });
 
-const invalidOutput = () =>
-  AiError.make({
+const invalidOutput = () => {
+  const reason = new AiError.InvalidOutputError({
+    description: "Clef returned an invalid response",
+  });
+
+  return AiError.make({
     module: "ClefModel",
     method: "decide",
-    reason: new AiError.InvalidOutputError({
-      description: "Clef returned an invalid response",
-    }),
+    reason,
   });
+};
 
 const httpReason = (
   response: HttpClientResponse.HttpClientResponse,
@@ -153,15 +169,15 @@ const httpReason = (
   return Match.value(reason).pipe(
     Match.tags({
       RateLimitError: (rateLimit) => {
-        const header = Headers.get(response.headers, "retry-after");
+        const maybeHeader = Headers.get(response.headers, "retry-after");
 
-        const parsedHeader = Option.flatMap(header, (value) => {
+        const maybeParsedHeader = Option.flatMap(maybeHeader, (value) => {
           const parsed = Headers.parseRetryAfter(value);
 
           return Result.getSuccess(parsed);
         });
 
-        return Option.match(parsedHeader, {
+        return Option.match(maybeParsedHeader, {
           onNone: () => rateLimit,
           onSome: (value) => {
             const retryAfter = Headers.retryAfterDelay(value, now);
@@ -229,10 +245,7 @@ const buildClefModel = (options: ClefOptions) =>
       DecisionModel.ProviderResponse,
       AiError.AiError
     > {
-      const requestedIds = HashSet.fromIterable(Record.keys(decisions));
-      const questionCount = HashSet.size(requestedIds);
-
-      if (questionCount === 0 || questionCount > 64) {
+      if (!hasValidQuestionCount(decisions)) {
         return yield* invalidRequest("Clef requires between 1 and 64 questions");
       }
 
@@ -242,10 +255,10 @@ const buildClefModel = (options: ClefOptions) =>
         questions: decisions,
       }).pipe(
         Effect.catch((error) => {
-          const firstInvalid = Array.findFirst(Record.values(decisions), isInvalidQuestion);
-          const unsupported = Option.filter(firstInvalid, isUnsupportedDecision);
+          const maybeFirstInvalid = Array.findFirst(Record.values(decisions), isInvalidQuestion);
+          const maybeUnsupported = Option.filter(maybeFirstInvalid, isUnsupportedDecision);
 
-          return Option.match(unsupported, {
+          return Option.match(maybeUnsupported, {
             onNone: () =>
               Effect.fail(error).pipe(
                 mapInvalidRequest("This Clef adapter requires string instructions and criteria"),
@@ -284,32 +297,22 @@ const buildClefModel = (options: ClefOptions) =>
         Effect.mapError(invalidOutput),
       );
 
-      const candidate = Option.liftPredicate(decoded.result.answers, Predicate.isReadonlyObject);
-      const wire = yield* Effect.fromOption(candidate, invalidOutput);
-      const wireEntries = Record.toEntries(wire);
-
-      const answerEntries = yield* Effect.forEach(wireEntries, ([id, value]) =>
-        Schema.decodeUnknownEffect(ClefAnswer)(value).pipe(
-          Effect.mapBoth({
-            onSuccess: (answer) => [id, answer] as const,
-            onFailure: invalidOutput,
-          }),
-        ),
+      const maybeCandidate = Option.liftPredicate(
+        decoded.result.answers,
+        Predicate.isReadonlyObject,
       );
 
-      const received = HashMap.fromIterable(answerEntries);
-      const receivedIds = HashSet.fromIterable(HashMap.keys(received));
+      const wire = yield* Effect.fromOption(maybeCandidate, invalidOutput);
+      const received = yield* decodeAnswers(wire).pipe(Effect.mapError(invalidOutput));
 
       const complete = yield* Effect.filterOrFail(
         Effect.succeed(received),
-        () => Equal.equals(requestedIds, receivedIds),
+        () => sameQuestionIds(requestBody.questions, received),
         invalidOutput,
       );
 
-      const answers = Record.fromIterableWith(HashMap.entries(complete), Function.identity);
-
       return {
-        answers,
+        answers: complete,
         usage: {
           inputTokens: decoded.result.usage.input_tokens,
           outputTokens: decoded.result.usage.output_tokens,

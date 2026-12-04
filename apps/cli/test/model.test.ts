@@ -17,13 +17,15 @@ it.effect("retains input and provider causes while exposing safe distinct guidan
     expect(input.userMessage).toContain("identifying fields");
     expect(input.userMessage).not.toContain("private input");
 
+    const authenticationReason = new AiError.AuthenticationError({
+      kind: "InvalidKey",
+      description: "private secret",
+    });
+
     const provider = new AiError.AiError({
       module: "fixture",
       method: "decide",
-      reason: new AiError.AuthenticationError({
-        kind: "InvalidKey",
-        description: "private secret",
-      }),
+      reason: authenticationReason,
     });
 
     const authentication = Model.cliFailure(provider);
@@ -31,10 +33,12 @@ it.effect("retains input and provider causes while exposing safe distinct guidan
     expect(authentication.userMessage).toContain("authentication");
     expect(authentication.userMessage).not.toContain("private secret");
 
+    const rateLimitReason = new AiError.RateLimitError({});
+
     const rateLimit = new AiError.AiError({
       module: "fixture",
       method: "decide",
-      reason: new AiError.RateLimitError({}),
+      reason: rateLimitReason,
     });
 
     expect(Model.cliFailure(rateLimit).userMessage).toContain("rate-limiting");

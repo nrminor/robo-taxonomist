@@ -12,7 +12,9 @@ requirement: Use the owning schema's case guard or matcher when it is available.
   implementation.
 applicability: Code and sketches that work with domain values or Effect flows.
   The discriminant guidance does not apply to tests whose contract is the
-  literal serialized discriminant field.
+  literal serialized discriminant field. A throw used solely to fail a test
+  assertion need not construct a domain error. Application failure protocols
+  exercised by the test remain subject to this rule.
 purpose: Keep variant checks tied to their domain definition and preserve type
   narrowing without hand-written discriminant comparisons. Make absence, typed
   failures, and defects explicit.

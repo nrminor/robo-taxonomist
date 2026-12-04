@@ -7,12 +7,14 @@ import {
   Layer,
   Logger,
   Match,
+  Option,
   Record,
   Schema,
   Stream,
 } from "effect";
 import {
   FetchHttpClient,
+  Headers,
   HttpClient,
   HttpClientRequest,
   HttpClientResponse,
@@ -40,7 +42,11 @@ const providerHttp = HttpClient.make((request) =>
     const decoded = yield* Schema.decodeEffect(providerRequest)(payload);
 
     expect(decoded.model).toBe("fixture-model");
-    expect(request.headers.authorization).toBe("Bearer fixture-key");
+
+    const authorization = Headers.get(request.headers, "authorization");
+    const expectedAuthorization = Option.some("Bearer fixture-key");
+
+    expect(authorization).toEqual(expectedAuthorization);
 
     const body = yield* TestJson.encode({
       model: "fixture-model",
@@ -444,6 +450,7 @@ it.effect(
       const result = yield* response.json;
 
       expect(response.status).toBe(200);
+      expect(result).toHaveProperty("_tag", "Undetermined");
       expect(result).toEqual(Documents.IdentityJudgment.cases.Undetermined.make({}));
     }).pipe(Effect.provide([running, FetchHttpClient.layer])),
 );

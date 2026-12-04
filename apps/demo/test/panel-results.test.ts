@@ -132,6 +132,7 @@ it.effect("preserves the locked record weights and ordered broad and focused com
           ).length === 1,
       ),
     ).toBe(true);
+
     const focused = yield* classifyPanel("focused");
 
     const outsideSpecies = Array.findFirst(focused.rows, (row) => row.recordId === "r03").pipe(
@@ -159,8 +160,14 @@ it.effect("rejects replies that omit, repeat, or change a record or target", () 
 
     const invalid = [
       { ...response, rows: response.rows.slice(1) },
-      { ...response, rows: [...response.rows.slice(0, 1), ...response.rows.slice(0, -1)] },
-      { ...response, rows: response.rows.map((row) => ({ ...row, recordId: "unknown-record" })) },
+      {
+        ...response,
+        rows: [...response.rows.slice(0, 1), ...response.rows.slice(0, -1)],
+      },
+      {
+        ...response,
+        rows: response.rows.map((row) => ({ ...row, recordId: "unknown-record" })),
+      },
       {
         ...response,
         rows: response.rows.map((row) => ({ ...row, matches: row.matches.slice(1) })),
@@ -169,7 +176,10 @@ it.effect("rejects replies that omit, repeat, or change a record or target", () 
         ...response,
         rows: response.rows.map((row) => ({
           ...row,
-          matches: row.matches.map((match) => ({ ...match, targetId: "unknown-target" })),
+          matches: row.matches.map((match) => ({
+            ...match,
+            targetId: "unknown-target",
+          })),
         })),
       },
     ];
@@ -182,7 +192,7 @@ it.effect("rejects replies that omit, repeat, or change a record or target", () 
 it.effect(
   "preserves the provider's optional confidence through projection and JSON encoding",
   () => {
-    const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
+    const ProviderAnswers = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
 
     const model = Layer.effect(
       DecisionModel.DecisionModel,
@@ -190,7 +200,7 @@ it.effect(
         decide: ({ decisions }) =>
           Effect.succeed({
             answers: Record.map(decisions, () =>
-              Classify({
+              ProviderAnswers.Classify({
                 label: "noMatch",
                 probabilities: {
                   sameTaxon: 0.01,
@@ -229,11 +239,29 @@ it.effect(
 );
 
 it.effect("excludes split support from abundance while retaining an accepted relationship", () => {
-  const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
+  const ProviderAnswers = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
   let batch = 0;
-  const split = { sameTaxon: 0.49, withinTaxon: 0.49, noMatch: 0.01, undetermined: 0.01 };
-  const strong = { sameTaxon: 0.01, withinTaxon: 0.96, noMatch: 0.02, undetermined: 0.01 };
-  const negative = { sameTaxon: 0.01, withinTaxon: 0.01, noMatch: 0.95, undetermined: 0.03 };
+
+  const split = {
+    sameTaxon: 0.49,
+    withinTaxon: 0.49,
+    noMatch: 0.01,
+    undetermined: 0.01,
+  };
+
+  const strong = {
+    sameTaxon: 0.01,
+    withinTaxon: 0.96,
+    noMatch: 0.02,
+    undetermined: 0.01,
+  };
+
+  const negative = {
+    sameTaxon: 0.01,
+    withinTaxon: 0.01,
+    noMatch: 0.95,
+    undetermined: 0.03,
+  };
 
   const model = Layer.effect(
     DecisionModel.DecisionModel,
@@ -242,15 +270,23 @@ it.effect("excludes split support from abundance while retaining an accepted rel
         const first = batch++ === 0;
 
         return Effect.succeed({
-          answers: Record.map(decisions, (_, key) =>
-            Classify(
-              first && key === "r0t0"
-                ? { label: "sameTaxon", probabilities: split, confidence: 0.7 }
-                : first && key === "r0t1"
-                  ? { label: "withinTaxon", probabilities: strong, confidence: 0.8 }
-                  : { label: "noMatch", probabilities: negative },
-            ),
-          ),
+          answers: Record.map(decisions, (_, key) => {
+            if (first && key === "r0t0") {
+              return ProviderAnswers.Classify({
+                label: "sameTaxon",
+                probabilities: split,
+                confidence: 0.7,
+              });
+            } else if (first && key === "r0t1") {
+              return ProviderAnswers.Classify({
+                label: "withinTaxon",
+                probabilities: strong,
+                confidence: 0.8,
+              });
+            } else {
+              return ProviderAnswers.Classify({ label: "noMatch", probabilities: negative });
+            }
+          }),
           usage: { inputTokens: undefined, outputTokens: undefined },
         });
       },
@@ -296,7 +332,8 @@ it.effect("excludes split support from abundance while retaining an accepted rel
       (target) => target.id === "lactobacillaceae",
     ).pipe(Option.getOrThrow);
 
-    expect(finding.acceptedTargets).toEqual(new Set([strongMatch.targetId]));
+    const acceptedTargets = new Set([strongMatch.targetId]);
+    expect(finding.acceptedTargets).toEqual(acceptedTargets);
     expect(fungi.abundance).toBe(0);
     expect(lactobacillaceae.abundance).toBeCloseTo(14);
   }).pipe(Effect.provide(PanelResults.layerNoDeps.pipe(Layer.provide(model))));
@@ -435,10 +472,13 @@ it.effect(
       const calls = yield* Ref.make(0);
       const failNext = yield* Ref.make(false);
 
+      const reason = new AiError.RateLimitError({});
+
       const original = new AiError.AiError({
         module: "fixture",
         method: "decide",
-        reason: new AiError.RateLimitError({}),
+
+        reason,
       });
 
       const model = observedFixture(
@@ -475,10 +515,13 @@ it.effect("does not retain failures and permits an explicit same-panel retry", (
     const calls = yield* Ref.make(0);
     const failNext = yield* Ref.make(true);
 
+    const reason = new AiError.RateLimitError({});
+
     const original = new AiError.AiError({
       module: "fixture",
       method: "decide",
-      reason: new AiError.RateLimitError({}),
+
+      reason,
     });
 
     const model = observedFixture(

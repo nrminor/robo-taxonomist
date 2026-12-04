@@ -5,6 +5,8 @@
     "lib": ["ES2024", "ESNext.Disposable", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "allowArbitraryExtensions": true,
+    "rootDirs": ["src", ".css-types/src"],
     "jsx": "preserve",
     "noEmit": true,
     "rootDir": ".",

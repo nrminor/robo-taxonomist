@@ -2,6 +2,17 @@ packages:
   - apps/demo
   - apps/cli
 
+# Approved early adoption of the Effect 4.2.0 release only.
+minimumReleaseAgeExclude:
+  - effect@4.2.0
+  - "@effect/ai-cloudflare@4.2.0"
+  - "@effect/ai-openai@4.2.0"
+  - "@effect/ai-typesafe@4.2.0"
+  - "@effect/atom-react@4.2.0"
+  - "@effect/platform-node@4.2.0"
+  - "@effect/platform-node-shared@4.2.0"
+  - "@effect/vitest@4.2.0"
+
 allowBuilds:
   esbuild@0.28.2: true
   esbuild@0.25.12: false

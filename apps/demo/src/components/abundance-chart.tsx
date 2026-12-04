@@ -143,6 +143,7 @@ const reducePresentation = (
 ): Presentation => {
   if ("findings" in update)
     return present(update.findings, update.animate, update.revision, current);
+
   const settled = current.rows.find((row) => row.composition.id === update.settledTargetId);
 
   if (settled === undefined || settledPhase(settled.phase) === settled.phase) return current;
@@ -160,10 +161,10 @@ const settlesAppearance = (event: TransitionEvent<HTMLElement>): boolean =>
   (event.target === event.currentTarget.firstElementChild && event.propertyName === "transform");
 
 const selectionStory = (
-  selected: Option.Option<Display.RecordFinding>,
+  maybeSelected: Option.Option<Display.RecordFinding>,
   findings: Display.PanelFindings,
 ): string =>
-  Option.match(selected, {
+  Option.match(maybeSelected, {
     onNone: () => "Select a record to locate its segment in matching targets.",
     onSome: ({ record, matches, acceptedTargets }) => {
       const count = acceptedTargets.size;
@@ -181,12 +182,12 @@ const selectionStory = (
 const describeRow = (row: PresentedRow, selectedId: string | undefined, maximum: number) => {
   const target = row.composition;
 
-  const selected =
+  const maybeSelected =
     selectedId === undefined
       ? Option.none()
       : Array.findFirst(row.findings.records, (entry) => entry.record.id === selectedId);
 
-  const selectedMatch = Option.flatMap(selected, (entry) =>
+  const maybeSelectedMatch = Option.flatMap(maybeSelected, (entry) =>
     Array.findFirst(entry.matches, (match) => match.target.id === target.id),
   );
 
@@ -194,30 +195,32 @@ const describeRow = (row: PresentedRow, selectedId: string | undefined, maximum:
   // painted row does, so missing findings there are an invariant failure.
   const match =
     selectedId !== undefined && row.phase !== "hidden"
-      ? Option.getOrThrow(selectedMatch)
-      : Option.getOrUndefined(selectedMatch);
+      ? Option.getOrThrow(maybeSelectedMatch)
+      : Option.getOrUndefined(maybeSelectedMatch);
 
   const contributes = target.contributors.some((entry) => entry.id === selectedId);
   const result = match === undefined ? undefined : Display.judgmentPresentation(match.judgment);
   const judgment = result?.label ?? "Unavailable";
   const summary = `${Display.formatPercent(target.abundance / 100)} of sample · ${target.contributors.length} matching record${target.contributors.length === 1 ? "" : "s"}`;
 
-  const membership =
-    selectedId === undefined
-      ? ""
-      : contributes
-        ? " · selected record is included"
-        : " · selected record is not included";
+  let membership: string;
+
+  if (selectedId === undefined) {
+    membership = "";
+  } else if (contributes) {
+    membership = " · selected record is included";
+  } else {
+    membership = " · selected record is not included";
+  }
 
   const decision =
     selectedId === undefined
       ? ""
       : ` · ${judgment}${result?.support === undefined ? "" : ` · Accepted answer support: ${Display.formatPercent(result.support)}`}`;
 
-  const composition =
-    target.contributors.length === 0
-      ? ""
-      : ` · Records: ${target.contributors.map((entry) => `${entry.name} ${Display.formatPercent(entry.abundance / 100)}`).join("; ")}`;
+  const composition = Array.isReadonlyArrayEmpty(target.contributors)
+    ? ""
+    : ` · Records: ${target.contributors.map((entry) => `${entry.name} ${Display.formatPercent(entry.abundance / 100)}`).join("; ")}`;
 
   return {
     target,
@@ -256,6 +259,99 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
 
 const serverReducedMotion = () => true;
 
+const TargetRow = ({
+  row,
+  selectedId,
+  maximum,
+  hasSelection,
+  onSettled,
+}: {
+  readonly row: PresentedRow;
+  readonly selectedId: string | undefined;
+  readonly maximum: number;
+  readonly hasSelection: boolean;
+  readonly onSettled: (targetId: string) => void;
+}) => {
+  const { index, phase } = row;
+
+  const { target, active, contributes, judgment, judgmentStyle, label, detail, segments } =
+    describeRow(row, selectedId, maximum);
+
+  return (
+    <Tooltip.Root>
+      <Tooltip.Trigger
+        render={<div role="img" />}
+        disabled={!active}
+        className={styles.row}
+        data-target-id={target.id}
+        data-active={active}
+        data-contributing={contributes}
+        data-phase={phase}
+        inert={!active}
+        aria-hidden={!active || undefined}
+        tabIndex={active ? 0 : -1}
+        aria-label={label}
+        style={{ transform: `translateY(calc(${index} * var(--target-row-height)))` }}
+        onTransitionEnd={(event) => {
+          if (settlesAppearance(event)) onSettled(target.id);
+        }}
+      >
+        <div className={styles.appearance}>
+          <div className={styles.targetLabel}>
+            <span className={styles.targetName}>{target.name}</span>
+            <span className={styles.rank}>
+              {target.rank}
+              {hasSelection && (
+                <>
+                  {" "}
+                  · <span style={judgmentStyle}>{judgment}</span>
+                </>
+              )}
+            </span>
+          </div>
+          <div className={styles.plot} data-plot="">
+            {ticks.map((tick) => (
+              <span key={tick} className={styles.gridLine} style={{ left: `${tick}%` }} />
+            ))}
+            <div className={styles.bar}>
+              {segments.map((segment) => (
+                <span
+                  key={segment.id}
+                  className={styles.segment}
+                  data-record-id={segment.id}
+                  data-contributing={segment.contributing}
+                  data-selected={segment.selected}
+                  data-separated={segment.separated}
+                  style={segment.style}
+                />
+              ))}
+            </div>
+          </div>
+          <span className={styles.value}>{Display.formatPercent(target.abundance / 100)}</span>
+        </div>
+      </Tooltip.Trigger>
+      {active && (
+        <Tooltip.Portal>
+          <Tooltip.Positioner
+            className={styles.positioner}
+            side="top"
+            align="end"
+            sideOffset={-2}
+            collisionBoundary="clipping-ancestors"
+            collisionPadding={{ top: 8, right: 0, bottom: 8, left: 0 }}
+            collisionAvoidance={{ side: "shift", align: "shift" }}
+          >
+            <Tooltip.Popup role="tooltip" className={styles.tooltip}>
+              <strong>{target.name}</strong>
+              {detail}
+            </Tooltip.Popup>
+          </Tooltip.Positioner>
+        </Tooltip.Portal>
+      )}
+    </Tooltip.Root>
+  );
+};
+
 /** Plot percentage-point compositions; revision identifies publications, animatePanels enables native transitions. */
 export const AbundanceChart = ({
   findings,
@@ -266,16 +362,16 @@ export const AbundanceChart = ({
   readonly revision: symbol;
   readonly animatePanels?: boolean;
 }) => {
-  const selection = useAtomValue(recordSelectionAtom);
+  const maybeSelection = useAtomValue(recordSelectionAtom);
   const reduce = useSyncExternalStore(subscribeReducedMotion, reducedMotion, serverReducedMotion);
   const animate = animatePanels && !reduce;
 
-  const selected = Option.flatMap(selection, ({ recordId }) =>
+  const maybeSelected = Option.flatMap(maybeSelection, ({ recordId }) =>
     Array.findFirst(findings.records, (entry) => entry.record.id === recordId),
   );
 
-  const selectedId = Option.getOrUndefined(selected)?.record.id;
-  const hasSelection = Option.isSome(selected);
+  const selectedId = Option.getOrUndefined(maybeSelected)?.record.id;
+  const hasSelection = Option.isSome(maybeSelected);
 
   const [presentation, dispatch] = useReducer(
     reducePresentation,
@@ -289,7 +385,7 @@ export const AbundanceChart = ({
     dispatch({ findings, animate, revision });
   }
 
-  const story = selectionStory(selected, findings);
+  const story = selectionStory(maybeSelected, findings);
 
   return (
     <figure aria-label="Count abundance for each target">
@@ -317,96 +413,16 @@ export const AbundanceChart = ({
             </span>
             <span />
           </div>
-          {presentation.rows.map((row) => {
-            const { index, phase } = row;
-
-            const {
-              target,
-              active,
-              contributes,
-              judgment,
-              judgmentStyle,
-              label,
-              detail,
-              segments,
-            } = describeRow(row, selectedId, presentation.maximum);
-
-            return (
-              <Tooltip.Root key={target.id}>
-                <Tooltip.Trigger
-                  render={<div role="img" />}
-                  disabled={!active}
-                  className={styles.row}
-                  data-target-id={target.id}
-                  data-active={active}
-                  data-contributing={contributes}
-                  data-phase={phase}
-                  inert={!active}
-                  aria-hidden={!active || undefined}
-                  tabIndex={active ? 0 : -1}
-                  aria-label={label}
-                  style={{ transform: `translateY(calc(${index} * var(--target-row-height)))` }}
-                  onTransitionEnd={(event) => {
-                    if (settlesAppearance(event)) dispatch({ settledTargetId: target.id });
-                  }}
-                >
-                  <div className={styles.appearance}>
-                    <div className={styles.targetLabel}>
-                      <span className={styles.targetName}>{target.name}</span>
-                      <span className={styles.rank}>
-                        {target.rank}
-                        {hasSelection && (
-                          <>
-                            {" "}
-                            · <span style={judgmentStyle}>{judgment}</span>
-                          </>
-                        )}
-                      </span>
-                    </div>
-                    <div className={styles.plot} data-plot="">
-                      {ticks.map((tick) => (
-                        <span key={tick} className={styles.gridLine} style={{ left: `${tick}%` }} />
-                      ))}
-                      <div className={styles.bar}>
-                        {segments.map((segment) => (
-                          <span
-                            key={segment.id}
-                            className={styles.segment}
-                            data-record-id={segment.id}
-                            data-contributing={segment.contributing}
-                            data-selected={segment.selected}
-                            data-separated={segment.separated}
-                            style={segment.style}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                    <span className={styles.value}>
-                      {Display.formatPercent(target.abundance / 100)}
-                    </span>
-                  </div>
-                </Tooltip.Trigger>
-                {active && (
-                  <Tooltip.Portal>
-                    <Tooltip.Positioner
-                      className={styles.positioner}
-                      side="top"
-                      align="end"
-                      sideOffset={-2}
-                      collisionBoundary="clipping-ancestors"
-                      collisionPadding={{ top: 8, right: 0, bottom: 8, left: 0 }}
-                      collisionAvoidance={{ side: "shift", align: "shift" }}
-                    >
-                      <Tooltip.Popup role="tooltip" className={styles.tooltip}>
-                        <strong>{target.name}</strong>
-                        {detail}
-                      </Tooltip.Popup>
-                    </Tooltip.Positioner>
-                  </Tooltip.Portal>
-                )}
-              </Tooltip.Root>
-            );
-          })}
+          {presentation.rows.map((row) => (
+            <TargetRow
+              key={row.composition.id}
+              row={row}
+              selectedId={selectedId}
+              maximum={presentation.maximum}
+              hasSelection={hasSelection}
+              onSettled={(targetId) => dispatch({ settledTargetId: targetId })}
+            />
+          ))}
         </div>
       </Tooltip.Provider>
       <figcaption className={styles.footer}>

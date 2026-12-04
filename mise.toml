@@ -10,13 +10,13 @@ bun = "1.4.4"
 
 [tasks]
 bootstrap = { description = "Install locked package dependencies", run = "pnpm install --frozen-lockfile" }
-check = { description = "Run all automated repository checks, including Clef", depends = [
-  "check:offline",
-  "review:clef",
+check = { description = "Run offline checks, then review changed files with Traits", run = [
+  "mise run check:offline",
+  "mise run review:traits",
 ] }
 "check:offline" = { description = "Run repository checks and builds without model credentials", run = "pnpm run check" }
 "check:fast" = { description = "Run lint, TypeScript, and Effect feedback between edits", run = "pnpm run check:fast" }
-"review:clef" = { description = "Review changed source and tests with Clef (sends selected files to Cloudflare)", run = "pnpm --filter @robo-taxonomist/demo exec varlock run --inject vars --filter CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN -- node ../../tools/clef/cli.ts" }
+"review:traits" = { description = "Review changed source and tests with Traits (sends selected files to the configured decision provider)", run = "pnpm --filter @robo-taxonomist/demo exec varlock run --inject vars --filter CLOUDFLARE_ACCOUNT_ID,CLOUDFLARE_API_TOKEN -- node ../../tools/traits/cli.ts" }
 "traits:credentials:key" = { description = "Store the Traits OpenAI key in macOS Keychain using a masked prompt", run = "pnpm --filter @robo-taxonomist/demo exec varlock keychain set OPENAI_API_KEY --project robo-taxonomist --profile local", interactive = true }
 "traits:credentials:check" = { description = "Validate the Traits OpenAI and Clef credentials locally without inference", run = [
   "pnpm --filter @robo-taxonomist/demo exec varlock load --path ../../ --agent",

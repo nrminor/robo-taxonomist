@@ -47,6 +47,7 @@ const invoke = (args: readonly string[], replies: readonly object[] = [fixtureRe
   Effect.suspend(() => {
     let output = "";
     const decoder = new TextDecoder();
+    const stdinBytes = new TextEncoder().encode(stdin);
 
     return Effect.gen(function* () {
       let requests = 0;
@@ -63,16 +64,16 @@ const invoke = (args: readonly string[], replies: readonly object[] = [fixtureRe
 
           const payload = yield* Schema.decodeEffect(wireRequest)(text);
           payloads.push(payload);
+
           const reply = Array.get(replies, requests).pipe(Option.getOrElse(() => fixtureReply));
           requests++;
           const body = yield* TestJson.encode(reply);
 
-          return HttpClientResponse.fromWeb(
-            request,
-            new Response(body, {
-              headers: { "content-type": "application/json" },
-            }),
-          );
+          const response = new Response(body, {
+            headers: { "content-type": "application/json" },
+          });
+
+          return HttpClientResponse.fromWeb(request, response);
         }).pipe(Effect.orDie),
       );
 
@@ -95,7 +96,7 @@ const invoke = (args: readonly string[], replies: readonly object[] = [fixtureRe
       Effect.provide([
         NodeServices.layer,
         Stdio.layerTest({
-          stdin: Stream.succeed(new TextEncoder().encode(stdin)),
+          stdin: Stream.succeed(stdinBytes),
           stdout: () =>
             Sink.forEach((chunk: string | Uint8Array) =>
               Effect.sync(() => {
@@ -231,9 +232,9 @@ it.effect("emits one complete empty result with the supplied panel when there ar
       Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(line),
     );
 
-    const expectedPanel = Documents.SetDocument.cases.Taxon.make({
-      record: Documents.RecordDocument.make({ scientificName: TaxonName.make("Quercus") }),
-    });
+    const expectedPanel = yield* TestJson.decode(
+      '{"_tag":"Taxon","record":{"scientificName":"Quercus"}}',
+    );
 
     expect(wire).toEqual([
       {
@@ -242,6 +243,8 @@ it.effect("emits one complete empty result with the supplied panel when there ar
         usage: [],
       },
     ]);
+    expect(wire[0]).toHaveProperty("panel._tag", "Taxon");
+    expect(wire[0]).toHaveProperty("panel.record.scientificName", "Quercus");
     expect(result.requests).toBe(0);
   }),
 );
@@ -321,21 +324,21 @@ it.effect.each([
     probabilities: { sameTaxon: 0, withinTaxon: 0, noMatch: 1, undetermined: 0 },
     judgment: "NotMatched",
     support: 1,
-    expectedJudgment: TaxonMatchJudgment.cases.NotMatched.make({ support: 1 }),
+    expectedJudgment: '{"_tag":"NotMatched","support":1}',
   },
   {
     choice: "undetermined",
     probabilities: { sameTaxon: 0, withinTaxon: 0, noMatch: 0, undetermined: 1 },
     judgment: "Undetermined",
     support: undefined,
-    expectedJudgment: TaxonMatchJudgment.cases.Undetermined.make({}),
+    expectedJudgment: '{"_tag":"Undetermined"}',
   },
   {
     choice: "sameTaxon",
     probabilities: { sameTaxon: 0.49, withinTaxon: 0.49, noMatch: 0.01, undetermined: 0.01 },
     judgment: "Undetermined",
     support: undefined,
-    expectedJudgment: TaxonMatchJudgment.cases.Undetermined.make({}),
+    expectedJudgment: '{"_tag":"Undetermined"}',
   },
 ])(
   "retains successful unranked $judgment outcomes and their complete answers",
@@ -360,16 +363,17 @@ it.effect.each([
       const text = yield* invoke([...args, "--no-header"], [reply]);
       expect(Result.isSuccess(text.outcome)).toBe(true);
       expect(text.stdout).toEqual([`A17\tQuercus\t${judgment}\t${support ?? ""}\t`]);
+
       const json = yield* invoke([...args, "--format", "jsonl"], [reply]);
       expect(Result.isSuccess(json.outcome)).toBe(true);
 
-      const wire = yield* Effect.forEach(json.stdout, (line) =>
-        Schema.decodeEffect(Schema.fromJsonString(Documents.Classification))(line),
+      const wire = yield* Effect.forEach(json.stdout, (line) => TestJson.decode(line));
+
+      const expectedTaxon = yield* TestJson.decode(
+        '{"_tag":"Taxon","record":{"scientificName":"Quercus"}}',
       );
 
-      const expectedTaxon = Documents.SetDocument.cases.Taxon.make({
-        record: Documents.RecordDocument.make({ scientificName: TaxonName.make("Quercus") }),
-      });
+      const expectedWireJudgment = yield* TestJson.decode(expectedJudgment);
 
       expect(wire).toEqual([
         {
@@ -381,7 +385,7 @@ it.effect.each([
                 {
                   record: "A17",
                   taxon: expectedTaxon,
-                  judgment: expectedJudgment,
+                  judgment: expectedWireJudgment,
                   answer: { label: choice, probabilities, confidence: 0.75 },
                 },
               ],
@@ -391,6 +395,14 @@ it.effect.each([
           usage: [{ inputTokens: 7, outputTokens: 3 }],
         },
       ]);
+      const raw = Array.head(wire).pipe(Option.getOrThrow);
+      expect(raw).toHaveProperty("panel._tag", "Taxon");
+      expect(raw).toHaveProperty("records.0.taxa.0.taxon._tag", "Taxon");
+      expect(raw).toHaveProperty("records.0.taxa.0.judgment._tag", judgment);
+
+      if (support === undefined) {
+        expect(raw).not.toHaveProperty("records.0.taxa.0.judgment.support");
+      }
     }),
 );
 
@@ -471,6 +483,11 @@ it.effect(
       });
 
       expect(result.panel).toEqual(expectedPanel);
+      expect(wire).toHaveProperty("panel._tag", "Union");
+      expect(wire).toHaveProperty("panel.operands.0._tag", "Taxon");
+      expect(wire).toHaveProperty("panel.operands.2._tag", "Taxon");
+      expect(wire).toHaveProperty("records.0.taxa.0.judgment._tag", "WithinTaxon");
+      expect(wire).toHaveProperty("records.0.taxa.2.judgment._tag", "NotMatched");
       expect(result.records).toHaveLength(2);
       const first = Array.get(result.records, 0).pipe(Option.getOrThrow);
       const second = Array.get(result.records, 1).pipe(Option.getOrThrow);
@@ -541,6 +558,9 @@ it.effect("keeps record and target identifier metadata and symbolic panel topolo
     const match = Array.head(row.taxa).pipe(Option.getOrThrow);
     const payload = Array.head(result.payloads).pipe(Option.getOrThrow);
     expect(decoded.panel).toEqual(panel);
+    expect(wire).toHaveProperty("panel._tag", "Difference");
+    expect(wire).toHaveProperty("panel.left._tag", "Taxon");
+    expect(wire).toHaveProperty("panel.right._tag", "Taxon");
     expect(row.record).toEqual(record);
     expect(match.record).toEqual(record);
     expect(match.taxon.record).toEqual(target);
@@ -619,7 +639,8 @@ it.effect("retains all records with empty outcomes when the panel offers no taxa
       Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(line),
     );
 
-    const expectedPanel = Documents.SetDocument.cases.Empty.make({});
+    const expectedPanel = yield* TestJson.decode('{"_tag":"Empty"}');
+
     expect(wire).toEqual([
       {
         panel: expectedPanel,
@@ -630,6 +651,7 @@ it.effect("retains all records with empty outcomes when the panel offers no taxa
         usage: [],
       },
     ]);
+    expect(wire[0]).toHaveProperty("panel._tag", "Empty");
     expect(result.requests).toBe(0);
   }),
 );

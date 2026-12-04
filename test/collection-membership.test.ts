@@ -8,7 +8,7 @@ import {
   Effect,
   Exit,
   Fiber,
-  Iterable,
+  HashMap,
   Layer,
   Option,
   Predicate,
@@ -29,8 +29,6 @@ import {
   TaxonMembershipJudgment,
 } from "../src/index.ts";
 import * as TestJson from "./Json.ts";
-
-const membershipCases = CollectionMembershipJudgment.cases;
 
 const namedTargetNode = Schema.TaggedStruct("Taxon", {
   record: Schema.Struct({ scientificName: Schema.String }),
@@ -216,16 +214,16 @@ it.effect(
         execution: CollectionExecution.make({ batchSize: 2, concurrency: 1 }),
       });
 
-      expect(membership).toEqual(membershipCases.No.make({ quantifier: "all" }));
+      expect(membership).toEqual(CollectionMembershipJudgment.cases.No.make({ quantifier: "all" }));
       expect(calls).toBe(1);
     }).pipe(Effect.provide(layer));
   },
 );
 
-const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
+const ProviderAnswers = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
 
 const membershipAnswer = (label: string): DecisionModel.ProviderClassifyAnswer =>
-  Classify({
+  ProviderAnswers.Classify({
     label,
     probabilities: {
       member: 0,
@@ -237,11 +235,51 @@ const membershipAnswer = (label: string): DecisionModel.ProviderClassifyAnswer =
     },
   });
 
-const response = (labels: readonly string[]): DecisionModel.ProviderResponse => ({
-  answers: Record.fromEntries(
-    Iterable.map(labels, (label, index) => [`record${index}`, membershipAnswer(label)] as const),
-  ),
-  usage: { inputTokens: undefined, outputTokens: undefined },
+const response = (labels: readonly string[]): DecisionModel.ProviderResponse => {
+  const answersById = Array.reduce(
+    labels,
+    HashMap.empty<string, DecisionModel.ProviderAnswer>(),
+    (answers, label, index) => {
+      const answer = membershipAnswer(label);
+
+      return HashMap.set(answers, `record${index}`, answer);
+    },
+  );
+
+  const answers: { [questionId: string]: DecisionModel.ProviderAnswer } = {};
+
+  HashMap.forEach(answersById, (answer, questionId) => {
+    answers[questionId] = answer;
+  });
+
+  return { answers, usage: { inputTokens: undefined, outputTokens: undefined } };
+};
+
+it.effect("associates reverse-inserted provider answers with their record IDs", () => {
+  const answers = {
+    record1: membershipAnswer("notMember"),
+    record0: membershipAnswer("member"),
+  };
+
+  const providerResponse: DecisionModel.ProviderResponse = {
+    answers,
+    usage: { inputTokens: undefined, outputTokens: undefined },
+  };
+
+  const layer = Layer.effect(
+    DecisionModel.DecisionModel,
+    DecisionModel.make({ decide: () => Effect.succeed(providerResponse) }),
+  );
+
+  return Effect.gen(function* () {
+    const first = RecordLabel.make("first");
+    const second = RecordLabel.make("second");
+    const target = TaxonName.make("target");
+    const partition = yield* Taxonomy.partitionRecordsByMembership([first, second], target);
+
+    expect(partition.Member).toEqual([first]);
+    expect(partition.NotMember).toEqual([second]);
+  }).pipe(Effect.provide(layer));
 });
 
 it.effect.each([
@@ -257,7 +295,7 @@ it.effect.each([
         decide: () =>
           Effect.succeed({
             answers: {
-              record0: Classify({
+              record0: ProviderAnswers.Classify({
                 label: "member",
                 probabilities: {
                   member: 0.35,
@@ -279,7 +317,7 @@ it.effect.each([
         TaxonName.make("Quercus"),
       );
 
-      expect(membership).toEqual(membershipCases[tag].make({ quantifier }));
+      expect(membership).toEqual(CollectionMembershipJudgment.cases[tag].make({ quantifier }));
     }).pipe(Effect.provide(layer));
   },
 );
@@ -310,7 +348,7 @@ it.effect("snapshots original record occurrences before consuming later quantifi
       execution: CollectionExecution.make({ batchSize: 1, concurrency: 1 }),
     });
 
-    expect(membership).toEqual(membershipCases.Yes.make({ quantifier: "all" }));
+    expect(membership).toEqual(CollectionMembershipJudgment.cases.Yes.make({ quantifier: "all" }));
     expect(facts).toEqual([
       expect.stringContaining('Record label: "first"'),
       expect.stringContaining('Record label: "original second"'),
@@ -327,7 +365,7 @@ it.effect("keeps fine membership unresolved when only grouped non-membership is 
       decide: () =>
         Effect.succeed({
           answers: {
-            record0: Classify({
+            record0: ProviderAnswers.Classify({
               label: "member",
               probabilities: {
                 member: 0.35,
@@ -364,7 +402,14 @@ it.effect("snapshots one prepared target across batches but prepares it afresh o
       decide: ({ state, decisions }) => {
         seen.push(state);
         const question = firstClassificationQuestion(decisions);
-        expect(question.criteria.multipleTarget0).toContain("Target taxon node 0 ");
+
+        const ExpectedCriteria = Schema.Struct({
+          multipleTarget0: Schema.String.check(Schema.isPattern(/Target taxon node 0 /u)),
+        });
+
+        const matchesExpectedCriteria = Schema.is(ExpectedCriteria);
+
+        expect(question.criteria).toSatisfy(matchesExpectedCriteria);
         expect(
           Schema.decodeUnknownSync(namedTargetState)(state).nodes[0].record.scientificName,
         ).toBe(seen.length <= 2 ? "A" : "B");
@@ -445,7 +490,9 @@ it.effect(
         { execution: CollectionExecution.make({ batchSize: 1, concurrency: 1 }) },
       );
 
-      expect(membership).toEqual(membershipCases.Yes.make({ quantifier: "any" }));
+      expect(membership).toEqual(
+        CollectionMembershipJudgment.cases.Yes.make({ quantifier: "any" }),
+      );
       expect(calls).toBe(1);
     }).pipe(Effect.provide(layer));
   },
@@ -471,7 +518,7 @@ for (const [quantifier, operation] of quantifiers) {
               return Effect.succeed({ answers: { record0 }, usage });
             }
 
-            const record1 = Classify({
+            const record1 = ProviderAnswers.Classify({
               label: "invented",
               probabilities: { invented: 1 },
             });
@@ -505,8 +552,11 @@ it.effect.each(quantifiers)(
     );
 
     return Effect.gen(function* () {
-      const withoutRecords = membershipCases[quantifier === "any" ? "No" : "Yes"];
-      const withoutTarget = membershipCases[quantifier === "none" ? "Yes" : "No"];
+      const withoutRecords =
+        CollectionMembershipJudgment.cases[quantifier === "any" ? "No" : "Yes"];
+
+      const withoutTarget =
+        CollectionMembershipJudgment.cases[quantifier === "none" ? "Yes" : "No"];
 
       const emptyRecords = yield* operation([], target);
       expect(emptyRecords).toEqual(withoutRecords.make({ quantifier }));
@@ -598,11 +648,13 @@ it.effect("reconstructs partitions in input order after batches finish in revers
             question.instructions,
           ).pipe(Effect.orDie);
 
-          const index = instructions.endsWith('Scientific name: "F"')
-            ? 2
-            : instructions.endsWith('Scientific name: "C"')
-              ? 1
-              : 0;
+          let index = 0;
+
+          if (instructions.endsWith('Scientific name: "F"')) {
+            index = 2;
+          } else if (instructions.endsWith('Scientific name: "C"')) {
+            index = 1;
+          }
 
           const names = Array.get([["A", "B", "A"], ["C", "D", "E"], ["F"]], index).pipe(
             Option.getOrThrow,
@@ -773,7 +825,7 @@ it.effect.each(quantifiers)(
       yield* Deferred.succeed(releaseFirst, undefined);
       const result: CollectionMembershipJudgment = yield* Fiber.join(fiber);
 
-      const expectedCase = membershipCases[quantifier === "any" ? "Yes" : "No"];
+      const expectedCase = CollectionMembershipJudgment.cases[quantifier === "any" ? "Yes" : "No"];
 
       expect(result).toEqual(expectedCase.make({ quantifier }));
       expect(calls).toBe(2);
@@ -788,10 +840,16 @@ it.effect.each(quantifiers)(
     const layer = Layer.effect(
       DecisionModel.DecisionModel,
       DecisionModel.make({
-        decide: () =>
-          Effect.succeed(
-            response([calls++ === 0 ? "undetermined" : quantifier === "all" ? "member" : "mixed"]),
-          ),
+        decide: () => {
+          const firstCall = calls++ === 0;
+          let label = "undetermined";
+
+          if (!firstCall) {
+            label = quantifier === "all" ? "member" : "mixed";
+          }
+
+          return Effect.succeed(response([label]));
+        },
       }),
     );
 
@@ -800,7 +858,9 @@ it.effect.each(quantifiers)(
         execution: CollectionExecution.make({ batchSize: 1, concurrency: 1 }),
       });
 
-      expect(membership).toEqual(membershipCases.Undetermined.make({ quantifier }));
+      expect(membership).toEqual(
+        CollectionMembershipJudgment.cases.Undetermined.make({ quantifier }),
+      );
       expect(calls).toBe(4);
     }).pipe(Effect.provide(layer));
   },
@@ -948,10 +1008,12 @@ for (const [kind, operation] of operations) {
     `fails ${kind} current batch beside a decisive answer: %s`,
     (mode) =>
       Effect.gen(function* () {
+        const reason = new AiError.UnknownError({ description: "unavailable" });
+
         const failure = AiError.make({
           module: "TestProvider",
           method: "decide",
-          reason: new AiError.UnknownError({ description: "unavailable" }),
+          reason,
         });
 
         const firstAnswered = yield* Deferred.make<void>();
@@ -978,7 +1040,7 @@ for (const [kind, operation] of operations) {
                 ? response([])
                 : {
                     answers: {
-                      record0: Classify({
+                      record0: ProviderAnswers.Classify({
                         label: "invented",
                         probabilities: { invented: 1 },
                       }),
@@ -1127,6 +1189,7 @@ it.effect(
           }`),
           );
           expect(Record.keys(decisions)).toEqual(["record0", "record1"]);
+
           const firstDecision = Record.get(decisions, "record0").pipe(Option.getOrThrow);
           const secondDecision = Record.get(decisions, "record1").pipe(Option.getOrThrow);
 
@@ -1143,7 +1206,7 @@ it.effect(
 
           return Effect.succeed({
             answers: {
-              record0: Classify({
+              record0: ProviderAnswers.Classify({
                 label: "multipleTarget1",
                 probabilities: {
                   member: 0,
@@ -1154,7 +1217,7 @@ it.effect(
                   multipleTarget1: 1,
                 },
               }),
-              record1: Classify({
+              record1: ProviderAnswers.Classify({
                 label: "member",
                 probabilities: {
                   member: 0.6,
@@ -1180,8 +1243,10 @@ it.effect(
       expect(partition.MultipleTaxaInTarget).toEqual([
         { record: first, target: TaxonSet.of(problemName) },
       ]);
+
       const diagnosis = Array.head(partition.MultipleTaxaInTarget).pipe(Option.getOrThrow);
       const unresolved = Array.head(partition.Undetermined).pipe(Option.getOrThrow);
+
       expect(diagnosis.record).toBe(first);
       expect(unresolved).toBe(second);
       expect(partition.Member).toEqual([]);
@@ -1196,7 +1261,7 @@ for (const [quantifier, operation] of quantifiers) {
       label: "undetermined",
       probabilities: { member: 0.9, notMember: 0, mixed: 0, undetermined: 0.1, multipleTarget0: 0 },
       options: {},
-      expectedCase: membershipCases[quantifier === "none" ? "No" : "Yes"],
+      expectedCase: CollectionMembershipJudgment.cases[quantifier === "none" ? "No" : "Yes"],
     },
     {
       behavior: "includes clarification in the pooled non-membership margin",
@@ -1209,7 +1274,7 @@ for (const [quantifier, operation] of quantifiers) {
         multipleTarget0: 0.4,
       },
       options: { policy: AcceptancePolicy.make({ minimumSupport: 0.6, minimumMargin: 0.3 }) },
-      expectedCase: membershipCases.Undetermined,
+      expectedCase: CollectionMembershipJudgment.cases.Undetermined,
     },
     {
       behavior: "includes uncertainty in the pooled non-membership margin",
@@ -1222,7 +1287,7 @@ for (const [quantifier, operation] of quantifiers) {
         multipleTarget0: 0,
       },
       options: { policy: AcceptancePolicy.make({ minimumSupport: 0.6, minimumMargin: 0.3 }) },
-      expectedCase: membershipCases.Undetermined,
+      expectedCase: CollectionMembershipJudgment.cases.Undetermined,
     },
   ])(`${quantifier} $behavior`, ({ label, probabilities, options, expectedCase }) =>
     Effect.gen(function* () {
@@ -1235,7 +1300,7 @@ for (const [quantifier, operation] of quantifiers) {
           DecisionModel.make({
             decide: () =>
               Effect.succeed({
-                answers: { record0: Classify({ label, probabilities }) },
+                answers: { record0: ProviderAnswers.Classify({ label, probabilities }) },
                 usage: { inputTokens: undefined, outputTokens: undefined },
               }),
           }),
@@ -1252,7 +1317,7 @@ it.effect("keeps a quantified membership and later clarification tie unresolved"
       decide: () =>
         Effect.succeed({
           answers: {
-            record0: Classify({
+            record0: ProviderAnswers.Classify({
               label: "member",
               probabilities: {
                 member: 0.5,
@@ -1273,7 +1338,9 @@ it.effect("keeps a quantified membership and later clarification tie unresolved"
       policy: AcceptancePolicy.make({ minimumSupport: 0, minimumMargin: 0 }),
     });
 
-    expect(result).toEqual(membershipCases.Undetermined.make({ quantifier: "any" }));
+    expect(result).toEqual(
+      CollectionMembershipJudgment.cases.Undetermined.make({ quantifier: "any" }),
+    );
   }).pipe(Effect.provide(layer));
 });
 
@@ -1288,7 +1355,7 @@ it.effect("retains the original late clarification leader at quantified policy b
       decide: () =>
         Effect.succeed({
           answers: {
-            record0: Classify({
+            record0: ProviderAnswers.Classify({
               label: "member",
               probabilities: {
                 member: 0.3,
@@ -1310,12 +1377,16 @@ it.effect("retains the original late clarification leader at quantified policy b
       policy: AcceptancePolicy.make({ minimumSupport: 0.6, minimumMargin: 0.3 }),
     });
 
-    const expected = membershipCases.MultipleTaxaInTarget.make({ quantifier: "any", target: b });
+    const expected = CollectionMembershipJudgment.cases.MultipleTaxaInTarget.make({
+      quantifier: "any",
+      target: b,
+    });
 
     expect(result).toEqual(expected);
 
     if (!CollectionMembershipJudgment.guards.MultipleTaxaInTarget(result))
       throw new Error("Expected clarification");
+
     expect(result.target).toBe(b);
   }).pipe(Effect.provide(layer));
 });
@@ -1341,7 +1412,7 @@ it.effect.each(quantifiers)(
         execution: CollectionExecution.make({ batchSize: 1, concurrency: 1 }),
       });
 
-      const expected = membershipCases.MultipleTaxaInTarget.make({
+      const expected = CollectionMembershipJudgment.cases.MultipleTaxaInTarget.make({
         quantifier,
         target: TaxonSet.of(target),
       });
@@ -1363,25 +1434,25 @@ it.effect.each(quantifiers)(
         decide: () => {
           calls++;
 
-          return Effect.succeed(
-            calls === 1
-              ? {
-                  answers: {
-                    record0: Classify({
-                      label: "multipleTarget0",
-                      probabilities: {
-                        member: 0.4,
-                        notMember: 0,
-                        mixed: 0,
-                        undetermined: 0,
-                        multipleTarget0: 0.6,
-                      },
-                    }),
+          if (calls === 1) {
+            return Effect.succeed({
+              answers: {
+                record0: ProviderAnswers.Classify({
+                  label: "multipleTarget0",
+                  probabilities: {
+                    member: 0.4,
+                    notMember: 0,
+                    mixed: 0,
+                    undetermined: 0,
+                    multipleTarget0: 0.6,
                   },
-                  usage: { inputTokens: undefined, outputTokens: undefined },
-                }
-              : response([quantifier === "all" ? "mixed" : "member"]),
-          );
+                }),
+              },
+              usage: { inputTokens: undefined, outputTokens: undefined },
+            });
+          } else {
+            return Effect.succeed(response([quantifier === "all" ? "mixed" : "member"]));
+          }
         },
       }),
     );
@@ -1392,7 +1463,7 @@ it.effect.each(quantifiers)(
         execution: CollectionExecution.make({ batchSize: 1, concurrency: 1 }),
       });
 
-      const expectedCase = membershipCases[quantifier === "any" ? "Yes" : "No"];
+      const expectedCase = CollectionMembershipJudgment.cases[quantifier === "any" ? "Yes" : "No"];
 
       expect(membership).toEqual(expectedCase.make({ quantifier }));
       expect(calls).toBe(2);
@@ -1450,7 +1521,7 @@ it.effect("threads grouping policy without sharing or caching repeated execution
 
         return Effect.succeed({
           answers: {
-            record0: Classify({
+            record0: ProviderAnswers.Classify({
               label: "member",
               probabilities: {
                 member: 0.7,
@@ -1489,10 +1560,12 @@ it.effect("interrupts sibling batches on a window failure and launches no later 
   Effect.gen(function* () {
     const bothStarted = yield* Deferred.make<void>();
 
+    const reason = new AiError.UnknownError({ description: "failed window" });
+
     const failure = AiError.make({
       module: "TestProvider",
       method: "decide",
-      reason: new AiError.UnknownError({ description: "failed window" }),
+      reason,
     });
 
     let calls = 0;
@@ -1624,7 +1697,7 @@ it.effect("does not turn nonliteral empty expressions into collection shortcuts"
 
         return Effect.succeed({
           answers: {
-            record0: Classify({
+            record0: ProviderAnswers.Classify({
               label: "undetermined",
               probabilities: { member: 0, notMember: 0, mixed: 0, undetermined: 1 },
             }),
@@ -1639,7 +1712,9 @@ it.effect("does not turn nonliteral empty expressions into collection shortcuts"
     const partition = yield* Taxonomy.partitionRecordsByMembership([records[0]], expression);
     expect(partition.Undetermined).toEqual([records[0]]);
     const membership = yield* Taxonomy.anyRecordBelongsTo([records[0]], expression);
-    expect(membership).toEqual(membershipCases.Undetermined.make({ quantifier: "any" }));
+    expect(membership).toEqual(
+      CollectionMembershipJudgment.cases.Undetermined.make({ quantifier: "any" }),
+    );
     expect(calls).toBe(2);
   }).pipe(Effect.provide(layer));
 });
@@ -1703,16 +1778,48 @@ it.each([0, -1, 1.5, Infinity, NaN])("rejects invalid collection execution bound
 });
 
 it.effect.each([
-  ["all", ["member", "member"], membershipCases.Yes.make({ quantifier: "all" })],
-  ["all", ["member", "notMember"], membershipCases.No.make({ quantifier: "all" })],
-  ["all", ["member", "mixed"], membershipCases.No.make({ quantifier: "all" })],
-  ["all", ["undetermined", "member"], membershipCases.Undetermined.make({ quantifier: "all" })],
-  ["any", ["notMember", "mixed"], membershipCases.No.make({ quantifier: "any" })],
-  ["any", ["undetermined", "member"], membershipCases.Yes.make({ quantifier: "any" })],
-  ["any", ["mixed", "undetermined"], membershipCases.Undetermined.make({ quantifier: "any" })],
-  ["none", ["mixed", "notMember"], membershipCases.Yes.make({ quantifier: "none" })],
-  ["none", ["undetermined", "member"], membershipCases.No.make({ quantifier: "none" })],
-  ["none", ["undetermined", "mixed"], membershipCases.Undetermined.make({ quantifier: "none" })],
+  ["all", ["member", "member"], CollectionMembershipJudgment.cases.Yes.make({ quantifier: "all" })],
+  [
+    "all",
+    ["member", "notMember"],
+    CollectionMembershipJudgment.cases.No.make({ quantifier: "all" }),
+  ],
+  ["all", ["member", "mixed"], CollectionMembershipJudgment.cases.No.make({ quantifier: "all" })],
+  [
+    "all",
+    ["undetermined", "member"],
+    CollectionMembershipJudgment.cases.Undetermined.make({ quantifier: "all" }),
+  ],
+  [
+    "any",
+    ["notMember", "mixed"],
+    CollectionMembershipJudgment.cases.No.make({ quantifier: "any" }),
+  ],
+  [
+    "any",
+    ["undetermined", "member"],
+    CollectionMembershipJudgment.cases.Yes.make({ quantifier: "any" }),
+  ],
+  [
+    "any",
+    ["mixed", "undetermined"],
+    CollectionMembershipJudgment.cases.Undetermined.make({ quantifier: "any" }),
+  ],
+  [
+    "none",
+    ["mixed", "notMember"],
+    CollectionMembershipJudgment.cases.Yes.make({ quantifier: "none" }),
+  ],
+  [
+    "none",
+    ["undetermined", "member"],
+    CollectionMembershipJudgment.cases.No.make({ quantifier: "none" }),
+  ],
+  [
+    "none",
+    ["undetermined", "mixed"],
+    CollectionMembershipJudgment.cases.Undetermined.make({ quantifier: "none" }),
+  ],
 ] as const)("maps %s whole-record fixture %s", ([quantifier, labels, expected]) => {
   const [, operation] = Array.findFirst(quantifiers, ([kind]) => kind === quantifier).pipe(
     Option.getOrThrow,
@@ -1737,12 +1844,15 @@ for (const [quantifier, operation] of quantifiers) {
     [
       "decisive before diagnosis",
       ["undetermined", decisive, "multipleTarget0"],
-      membershipCases[quantifier === "any" ? "Yes" : "No"].make({ quantifier }),
+      CollectionMembershipJudgment.cases[quantifier === "any" ? "Yes" : "No"].make({ quantifier }),
     ],
     [
       "diagnosis before decisive",
       ["undetermined", "multipleTarget0", decisive],
-      membershipCases.MultipleTaxaInTarget.make({ quantifier, target: TaxonSet.of(target) }),
+      CollectionMembershipJudgment.cases.MultipleTaxaInTarget.make({
+        quantifier,
+        target: TaxonSet.of(target),
+      }),
     ],
   ] as const)(`scans ${quantifier} in record order: %s`, ([_case, labels, expected]) =>
     Effect.gen(function* () {
@@ -1768,7 +1878,7 @@ it.effect("uses default batches of 16 and independently applies policy to each a
 
         return Effect.succeed({
           answers: Record.map(decisions, (): DecisionModel.ProviderClassifyAnswer =>
-            Classify({
+            ProviderAnswers.Classify({
               label: "member",
               probabilities: {
                 member: 0.75,
@@ -1830,6 +1940,7 @@ it.effect(
 
             if (instructions.endsWith('Scientific name: "first sentinel"')) {
               expect(Record.keys(decisions)).toEqual(["record0", "record1", "record2"]);
+
               const sharedQuestion = Record.get(decisions, "record1").pipe(Option.getOrThrow);
               const outsideQuestion = Record.get(decisions, "record2").pipe(Option.getOrThrow);
 
@@ -1843,6 +1954,7 @@ it.effect(
 
               expect(sharedInstructions).toContain('Scientific name: "shared"');
               expect(outsideInstructions).toContain('Scientific name: "outside"');
+
               yield* Deferred.succeed(firstStarted, undefined);
               yield* Deferred.await(releaseFirst);
               completed.push("first");
@@ -1852,6 +1964,7 @@ it.effect(
 
             if (instructions.endsWith('Scientific name: "second sentinel"')) {
               expect(Record.keys(decisions)).toEqual(["record0", "record1", "record2"]);
+
               const sharedQuestion = Record.get(decisions, "record1").pipe(Option.getOrThrow);
               const uncertainQuestion = Record.get(decisions, "record2").pipe(Option.getOrThrow);
 
@@ -1865,6 +1978,7 @@ it.effect(
 
               expect(sharedInstructions).toContain('Scientific name: "shared"');
               expect(uncertainInstructions).toContain('Scientific name: "uncertain"');
+
               yield* Deferred.succeed(secondStarted, undefined);
               yield* Deferred.await(releaseSecond);
               completed.push("second");
@@ -1875,6 +1989,7 @@ it.effect(
 
             expect(instructions).toContain('Scientific name: "third sentinel"');
             expect(Record.keys(decisions)).toEqual(["record0", "record1"]);
+
             const sharedQuestion = Record.get(decisions, "record1").pipe(Option.getOrThrow);
 
             const sharedInstructions = yield* Schema.decodeUnknownEffect(Schema.String)(
@@ -1882,6 +1997,7 @@ it.effect(
             ).pipe(Effect.orDie);
 
             expect(sharedInstructions).toContain('Scientific name: "shared"');
+
             yield* Deferred.succeed(thirdStarted, undefined);
             yield* Deferred.await(releaseThird);
             completed.push("third");
@@ -1906,7 +2022,9 @@ it.effect(
       yield* Deferred.succeed(releaseSecond, undefined);
       yield* Deferred.await(secondFinished);
       yield* Deferred.succeed(releaseFirst, undefined);
+
       const partition = yield* Fiber.join(fiber);
+
       expect(completed).toEqual(["third", "second", "first"]);
       expect(partition).toEqual({
         Member: [first, shared, third],
@@ -1915,6 +2033,7 @@ it.effect(
         Undetermined: [uncertain],
         MultipleTaxaInTarget: [{ record: shared, target: TaxonSet.of(target) }],
       });
+
       const firstMember = Array.head(partition.Member).pipe(Option.getOrThrow);
       const secondMember = Array.get(partition.Member, 1).pipe(Option.getOrThrow);
       const thirdMember = Array.get(partition.Member, 2).pipe(Option.getOrThrow);
@@ -1923,6 +2042,7 @@ it.effect(
       const mixed = Array.head(partition.MixedMembership).pipe(Option.getOrThrow);
       const unresolved = Array.head(partition.Undetermined).pipe(Option.getOrThrow);
       const diagnosis = Array.head(partition.MultipleTaxaInTarget).pipe(Option.getOrThrow);
+
       expect(firstMember).toBe(first);
       expect(secondMember).toBe(shared);
       expect(thirdMember).toBe(third);
@@ -1946,10 +2066,12 @@ it.effect.each(["failure", "interrupt"] as const)(
       const aSecond = TaxonomicRecord.make({ scientificName: TaxonName.make("A second") });
       const bRecord = TaxonomicRecord.make({ scientificName: TaxonName.make("B only") });
 
+      const reason = new AiError.UnknownError({ description: "A failed after progress" });
+
       const failure = AiError.make({
         module: "TestProvider",
         method: "decide",
-        reason: new AiError.UnknownError({ description: "A failed after progress" }),
+        reason,
       });
 
       let aFinalized = 0;
@@ -2090,10 +2212,12 @@ it.effect.each(["failure", "interrupt"] as const)(
       const first = TaxonomicRecord.make({ scientificName: TaxonName.make("first record") });
       const second = TaxonomicRecord.make({ scientificName: TaxonName.make("second record") });
 
+      const reason = new AiError.UnknownError({ description: "middle failed" });
+
       const failure = AiError.make({
         module: "TestProvider",
         method: "decide",
-        reason: new AiError.UnknownError({ description: "middle failed" }),
+        reason,
       });
 
       const seen: string[] = [];

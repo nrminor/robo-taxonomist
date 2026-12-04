@@ -1,7 +1,7 @@
 "use client";
 
 import { useAtomSet } from "@effect/atom-react";
-import { Cause, Exit, Option, Schema } from "effect";
+import { Cause, Clock, Effect, Exit, Option, Schema } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useCallback, useEffect, useReducer } from "react";
@@ -12,6 +12,8 @@ import { ClassificationFailureWithCause } from "../lib/failures.ts";
 import { RequestFailure, selectPanelAtom } from "./panel-atoms.ts";
 
 const ReplyReference = Schema.declare<PanelResponse>(Schema.is(PanelResponse));
+
+const monotonicMillis = () => Number(Effect.runSync(Clock.monotonicTimeNanos)) / 1_000_000;
 
 const Intent = Schema.TaggedUnion({
   Initial: { token: Schema.Symbol },
@@ -243,11 +245,15 @@ const presentPublication = (state: Publication) => {
   const pending = isPending(state.phase);
   const visible = pending && !Phase.guards.WaitingSilently(state.phase);
 
-  const failure = Phase.guards.Failed(state.phase)
-    ? state.phase.error
-    : pending && Intent.guards.Retry(state.intent)
-      ? state.intent.error
-      : undefined;
+  let failure: RequestFailure | undefined;
+
+  if (Phase.guards.Failed(state.phase)) {
+    failure = state.phase.error;
+  } else if (pending && Intent.guards.Retry(state.intent)) {
+    failure = state.intent.error;
+  } else {
+    failure = undefined;
+  }
 
   return {
     initialActive: Intent.guards.Initial(state.intent),
@@ -268,6 +274,9 @@ const presentPublication = (state: Publication) => {
  * from feedback commit. Failures bypass delays; superseded successes are ignored.
  * Requests and timers are cancelled on unmount, independently of display history.
  * The intent and committed publication retain their requests, preserving hint context and retries.
+ * Report the initial result with its token, call feedbackCommitted when feedback
+ * commits, and call displayCommitted when a candidate commits to establish the
+ * comparison baseline.
  */
 export const usePanelPresentation = () => {
   const [state, dispatch] = useReducer(reducePublication, undefined, initialPublication);
@@ -283,7 +292,7 @@ export const usePanelPresentation = () => {
           ? Intent.cases.Panel.make({ token, request, animate })
           : Intent.cases.Retry.make({ token, request, animate, error: retryError });
 
-      dispatch(Event.cases.Start.make({ intent, now: performance.now() }));
+      dispatch(Event.cases.Start.make({ intent, now: monotonicMillis() }));
       void run(request).then(
         (exit) =>
           dispatch(
@@ -316,7 +325,7 @@ export const usePanelPresentation = () => {
   );
 
   const feedbackCommitted = useCallback((token: symbol): void => {
-    dispatch(Event.cases.FeedbackCommitted.make({ token, now: performance.now() }));
+    dispatch(Event.cases.FeedbackCommitted.make({ token, now: monotonicMillis() }));
   }, []);
 
   const displayCommitted = useCallback((candidate: PublicationCandidate): void => {
@@ -337,7 +346,7 @@ export const usePanelPresentation = () => {
     let timer: number;
 
     const wake = (): void => {
-      const now = performance.now();
+      const now = monotonicMillis();
 
       if (now < deadline) {
         timer = window.setTimeout(wake, Math.ceil(deadline - now));
@@ -346,7 +355,7 @@ export const usePanelPresentation = () => {
       }
     };
 
-    timer = window.setTimeout(wake, Math.max(0, Math.ceil(deadline - performance.now())));
+    timer = window.setTimeout(wake, Math.max(0, Math.ceil(deadline - monotonicMillis())));
 
     return () => window.clearTimeout(timer);
   }, [deadline, token]);

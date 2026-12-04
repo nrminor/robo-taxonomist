@@ -77,6 +77,58 @@ const liveConfig = {
 
 class RequestId extends Context.Service<RequestId, string>()("test/ClefRequestId") {}
 
+it.effect("rejects a substituted answer even when the answer count matches", () => {
+  const decision = Decision.classify({
+    instructions: "Classify this",
+    criteria: { noMatch: "No", sameTaxon: "Yes" },
+  });
+
+  const definition = Decision.make({ input: Schema.Null, decisions: { question: decision } });
+
+  const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+    const request = new Request(input, init);
+    const body: unknown = await request.json();
+
+    const wireRequest = Schema.decodeUnknownSync(
+      Schema.Struct({ questions: Schema.Record(Schema.String, Schema.Unknown) }),
+    )(body);
+
+    expect(wireRequest.questions).toEqual({
+      question: {
+        type: "choice",
+        instructions: "Classify this",
+        criteria: { noMatch: "No", sameTaxon: "Yes" },
+      },
+    });
+
+    return Response.json({
+      success: true,
+      result: {
+        model: "clef",
+        answers: { unexpected: noMatchAnswer },
+        usage: { input_tokens: 1, output_tokens: 0 },
+      },
+    });
+  });
+
+  return Effect.gen(function* () {
+    const exit = yield* DecisionModel.decide(definition, { input: null }).pipe(Effect.exit);
+    assert(Exit.isFailure(exit));
+    const error = Option.getOrThrow(Cause.findErrorOption(exit.cause));
+    assert(AiError.isAiError(error));
+    expect(error.reason).toBeInstanceOf(AiError.InvalidOutputError);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  }).pipe(
+    Effect.provide(
+      ClefModel.clefModelLayer({ accountId, apiToken: Redacted.make(token) }).pipe(
+        Layer.provide(
+          FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetch))),
+        ),
+      ),
+    ),
+  );
+});
+
 it.effect.each([
   {
     name: "a rating decision",
@@ -110,7 +162,11 @@ it.effect.each([
   },
 ])("rejects $name before transport", ({ decision, description, schemaFailure }) => {
   const execute = vi.fn(() => Effect.die("Unexpected provider transport"));
-  const definition = Decision.make({ input: Schema.Null, decisions: { question: decision } });
+
+  const definition = Decision.make({
+    input: Schema.Null,
+    decisions: { question: decision },
+  });
 
   return Effect.gen(function* () {
     const exit = yield* DecisionModel.decide(definition, { input: null }).pipe(Effect.exit);
@@ -174,8 +230,10 @@ it.effect.each([false, true])(
   (interrupted) =>
     Effect.gen(function* () {
       const client = HttpClient.make((request) => {
+        const reason = new HttpClientError.TransportError({ request, cause: "offline" });
+
         const error = new HttpClientError.HttpClientError({
-          reason: new HttpClientError.TransportError({ request, cause: "offline" }),
+          reason,
         });
 
         const reasons: Cause.Reason<HttpClientError.HttpClientError>[] = [
@@ -217,7 +275,10 @@ it.effect.each([false, true])(
           );
         }
 
-        if (interrupted) expect(Cause.interruptors(result.cause)).toEqual(new Set([73]));
+        if (interrupted) {
+          const expectedInterruptors = new Set([73]);
+          expect(Cause.interruptors(result.cause)).toEqual(expectedInterruptors);
+        }
       }
     }),
 );
@@ -248,13 +309,21 @@ const invalidConfigurations: ReadonlyArray<{
   },
   { name: "empty token", config: { ...liveConfig, CLOUDFLARE_API_TOKEN: "" } },
   { name: "whitespace token", config: { ...liveConfig, CLOUDFLARE_API_TOKEN: "   " } },
-  { name: "invalid mode", config: { ...liveConfig, DEMO_MODEL: "SECRET invalid mode" } },
+  {
+    name: "invalid mode",
+    config: { ...liveConfig, DEMO_MODEL: "SECRET invalid mode" },
+  },
 ];
 
 it.each(invalidConfigurations)(
   "returns a safe configuration failure before transport: $name",
   async ({ config }) => {
-    const fetch = vi.fn(() => Promise.reject(new Error("Provider access forbidden")));
+    const fetch = vi.fn(() => {
+      const error = new Error("Provider access forbidden");
+
+      return Promise.reject(error);
+    });
+
     const runtime = configuredRuntime(fetch, config);
 
     try {
@@ -338,9 +407,10 @@ it("classifies through the live HTTP contract in serial bounded batches and shar
     const response = await handlers.classifyHttp(requestPanel());
     expect(response.status).toBe(200);
 
-    const reply = Schema.decodeUnknownSync(Schema.toCodecJson(PanelResponse))(
-      await response.json(),
-    );
+    const document: unknown = await response.json();
+    expect(document).toHaveProperty("panelId", "broad");
+    expect(document).not.toHaveProperty("_tag");
+    const reply = Schema.decodeUnknownSync(Schema.toCodecJson(PanelResponse))(document);
 
     expect(reply.rows).toHaveLength(24);
 
@@ -358,6 +428,7 @@ it("classifies through the live HTTP contract in serial bounded batches and shar
       answer: { label: "noMatch", confidence: 0.8 },
     });
     expect(questionCounts).toEqual([36, 36, 36, 36]);
+
     const cached = await handlers.classifyHttp(requestPanel());
     expect(cached.status).toBe(200);
     expect(cached.headers.get("Cache-Control")).toBe("no-store");
@@ -368,9 +439,11 @@ it("classifies through the live HTTP contract in serial bounded batches and shar
 
     expect(cachedReply).toEqual(reply);
     expect(fetch).toHaveBeenCalledTimes(4);
+
     const focused = await handlers.classifyHttp(requestPanel("focused"));
     expect(focused.status).toBe(200);
     expect(questionCounts).toEqual([36, 36, 36, 36, 60, 60, 60, 60]);
+
     const cachedBroad = await handlers.classifyHttp(requestPanel());
     expect(cachedBroad.status).toBe(200);
     expect(fetch).toHaveBeenCalledTimes(8);
@@ -383,7 +456,11 @@ it("classifies through the live HTTP contract in serial bounded batches and shar
 it.each(["default", "explicit"] as const)(
   "keeps %s fixture mode independent of live credentials and transport",
   async (mode) => {
-    const fetch = vi.fn(() => Promise.reject(new Error("Provider forbidden")));
+    const fetch = vi.fn(() => {
+      const error = new Error("Provider forbidden");
+
+      return Promise.reject(error);
+    });
 
     const config = {
       CLOUDFLARE_ACCOUNT_ID: "invalid",
@@ -406,7 +483,11 @@ it.each(["default", "explicit"] as const)(
 );
 
 it.each([
-  { status: 400, reason: PublicModelReason.cases.InvalidRequestError.make({}), retryable: false },
+  {
+    status: 400,
+    reason: PublicModelReason.cases.InvalidRequestError.make({}),
+    retryable: false,
+  },
   {
     status: 401,
     reason: PublicModelReason.cases.AuthenticationError.make({ kind: "InvalidKey" }),
@@ -414,11 +495,21 @@ it.each([
   },
   {
     status: 403,
-    reason: PublicModelReason.cases.AuthenticationError.make({ kind: "InsufficientPermissions" }),
+    reason: PublicModelReason.cases.AuthenticationError.make({
+      kind: "InsufficientPermissions",
+    }),
     retryable: false,
   },
-  { status: 429, reason: PublicModelReason.cases.RateLimitError.make({}), retryable: true },
-  { status: 500, reason: PublicModelReason.cases.InternalProviderError.make({}), retryable: true },
+  {
+    status: 429,
+    reason: PublicModelReason.cases.RateLimitError.make({}),
+    retryable: true,
+  },
+  {
+    status: 500,
+    reason: PublicModelReason.cases.InternalProviderError.make({}),
+    retryable: true,
+  },
 ])(
   "sanitizes Clef HTTP $status without automatically retrying",
   async ({ status, reason, retryable }) => {
@@ -438,11 +529,17 @@ it.each([
       expect(wire).not.toContain("SECRET");
       expect(wire).not.toContain(token);
 
-      const failure = Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(
-        TestJson.decodeSync(wire),
-      );
+      const document = TestJson.decodeSync(wire);
+      expect(document).toHaveProperty("_tag", "ModelFailure");
+      expect(document).toHaveProperty("retryable", retryable);
+      expect(document).not.toHaveProperty("reason.description");
+      const failure = Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(document);
 
-      const expected = ClassificationFailure.cases.ModelFailure.make({ reason, retryable });
+      const expected = ClassificationFailure.cases.ModelFailure.make({
+        reason,
+        retryable,
+      });
+
       expect(failure).toEqual(expected);
       expect(fetch).toHaveBeenCalledTimes(1);
     } finally {
@@ -467,11 +564,12 @@ it("preserves a Clef Retry-After delay in the safe response without retrying", a
     expect(response.status).toBe(503);
     const wire = await response.text();
     expect(wire).not.toContain("SECRET");
-    expect(
-      Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(
-        TestJson.decodeSync(wire),
-      ),
-    ).toEqual(
+    const document = TestJson.decodeSync(wire);
+    expect(document).toHaveProperty("_tag", "ModelFailure");
+    expect(document).toHaveProperty("reason._tag", "RateLimitError");
+    expect(document).toHaveProperty("reason.retryAfterMs", 17000);
+    expect(document).toHaveProperty("retryable", true);
+    expect(Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(document)).toEqual(
       ClassificationFailure.cases.ModelFailure.make({
         reason: PublicModelReason.cases.RateLimitError.make({ retryAfterMs: 17000 }),
         retryable: true,
@@ -523,9 +621,15 @@ it.each([
     const wire = await response.text();
     expect(wire).not.toContain("SECRET");
 
-    const failure = Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(
-      TestJson.decodeSync(wire),
-    );
+    const document = TestJson.decodeSync(wire);
+    expect(document).toHaveProperty("_tag", "ModelFailure");
+    expect(document).toHaveProperty("reason._tag", "RateLimitError");
+    expect(document).toHaveProperty("retryable", true);
+
+    if (retryAfterMs === undefined) expect(document).not.toHaveProperty("reason.retryAfterMs");
+    else expect(document).toHaveProperty("reason.retryAfterMs", retryAfterMs);
+
+    const failure = Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(document);
 
     expect(failure).toEqual(
       ClassificationFailure.cases.ModelFailure.make({
@@ -542,7 +646,12 @@ it.each([
 });
 
 it("sanitizes transport failures without retrying", async () => {
-  const fetch = vi.fn(() => Promise.reject(new Error(`SECRET transport ${token}`)));
+  const fetch = vi.fn(() => {
+    const error = new Error(`SECRET transport ${token}`);
+
+    return Promise.reject(error);
+  });
+
   const runtime = configuredRuntime(fetch);
 
   try {
@@ -552,9 +661,12 @@ it("sanitizes transport failures without retrying", async () => {
     expect(wire).not.toContain(token);
     expect(wire).not.toContain("SECRET");
 
-    const failure = Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(
-      TestJson.decodeSync(wire),
-    );
+    const document = TestJson.decodeSync(wire);
+    expect(document).toHaveProperty("_tag", "ModelFailure");
+    expect(document).toHaveProperty("reason._tag", "NetworkError");
+    expect(document).toHaveProperty("retryable", true);
+    expect(document).not.toHaveProperty("reason.description");
+    const failure = Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(document);
 
     const expected = ClassificationFailure.cases.ModelFailure.make({
       reason: PublicModelReason.cases.NetworkError.make({}),
@@ -593,16 +705,19 @@ it("aborts the actual transport when the final HTTP waiter cancels", async () =>
   try {
     const controller = new AbortController();
 
-    const pending = makeHandlers(runtime).classifyHttp(
-      new Request("http://localhost/api/classify", {
-        method: "POST",
-        body: TestJson.encodeSync({ panelId: "broad" }),
-        signal: controller.signal,
-      }),
-    );
+    const handlers = makeHandlers(runtime);
+
+    const pendingRequest = new Request("http://localhost/api/classify", {
+      method: "POST",
+      body: TestJson.encodeSync({ panelId: "broad" }),
+      signal: controller.signal,
+    });
+
+    const pending = handlers.classifyHttp(pendingRequest);
 
     await started.promise;
-    controller.abort(new Error("SECRET cancellation"));
+    const cancellation = new Error("SECRET cancellation");
+    controller.abort(cancellation);
     const response = await pending;
     expect(response.status).toBe(499);
     const body = await response.text();
@@ -650,9 +765,12 @@ it.each(["invalid JSON", "missing answers", "unexpected answer"] as const)(
       const response = await makeHandlers(runtime).classifyHttp(requestPanel());
       expect(response.status).toBe(503);
 
-      const failure = Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(
-        await response.json(),
-      );
+      const document: unknown = await response.json();
+      expect(document).toHaveProperty("_tag", "ModelFailure");
+      expect(document).toHaveProperty("reason._tag", "InvalidOutputError");
+      expect(document).toHaveProperty("retryable", true);
+      expect(document).not.toHaveProperty("reason.description");
+      const failure = Schema.decodeUnknownSync(Schema.toCodecJson(ClassificationFailure))(document);
 
       const expected = ClassificationFailure.cases.ModelFailure.make({
         reason: PublicModelReason.cases.InvalidOutputError.make({}),

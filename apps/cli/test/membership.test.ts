@@ -1,10 +1,12 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { TypeSafeSchema } from "@effect/ai-typesafe";
 import {
   Array,
   ConfigProvider,
   Effect,
   FileSystem,
+  HashMap,
   Layer,
   Match,
   Option,
@@ -18,9 +20,7 @@ import {
 import { Command } from "effect/cli";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import { TestConsole } from "effect/testing";
-import { TaxonName, TaxonSet } from "robo-taxonomist";
 import { cli } from "../src/cli.ts";
-import * as Documents from "../src/documents.ts";
 import * as TestJson from "./Json.ts";
 
 const wireRequest = Schema.fromJsonString(
@@ -38,6 +38,7 @@ const invoke = (
   Effect.suspend(() => {
     let output = "";
     const decoder = new TextDecoder();
+    const stdinBytes = new TextEncoder().encode(stdin);
 
     return Effect.gen(function* () {
       const requests: (typeof wireRequest.Type)[] = [];
@@ -59,10 +60,11 @@ const invoke = (
 
           requests.push(payload);
 
-          const answers = Record.fromEntries(
-            choices.map((choice, index) => [
-              `record${index}`,
-              {
+          const answersById = Array.reduce(
+            choices,
+            HashMap.empty<string, typeof TypeSafeSchema.ChoiceAnswer.Type>(),
+            (answers, choice, index) => {
+              const answer: typeof TypeSafeSchema.ChoiceAnswer.Type = {
                 type: "choice",
                 choice,
                 confidence: 1,
@@ -74,18 +76,25 @@ const invoke = (
                   multipleTarget0: 0,
                   [choice]: 1,
                 },
-              },
-            ]),
+              };
+
+              return HashMap.set(answers, `record${index}`, answer);
+            },
           );
+
+          const answers: { [questionId: string]: typeof TypeSafeSchema.ChoiceAnswer.Type } = {};
+
+          HashMap.forEach(answersById, (answer, questionId) => {
+            answers[questionId] = answer;
+          });
 
           const body = yield* TestJson.encode({ model: "fixture-model", answers });
 
-          return HttpClientResponse.fromWeb(
-            request,
-            new Response(body, {
-              headers: { "content-type": "application/json" },
-            }),
-          );
+          const response = new Response(body, {
+            headers: { "content-type": "application/json" },
+          });
+
+          return HttpClientResponse.fromWeb(request, response);
         }).pipe(Effect.orDie),
       );
 
@@ -107,7 +116,7 @@ const invoke = (
       Effect.provide([
         NodeServices.layer,
         Stdio.layerTest({
-          stdin: Stream.succeed(new TextEncoder().encode(stdin)),
+          stdin: Stream.succeed(stdinBytes),
           stdout: () =>
             Sink.forEach((chunk: string | Uint8Array) =>
               Effect.sync(() => {
@@ -195,10 +204,8 @@ it.effect("retains identifying fields and arbitrary metadata from structured rec
 
     expect(Result.isSuccess(result.outcome)).toBe(true);
 
-    const expectedText = yield* TestJson.encode({
-      record,
-      judgment: Documents.MembershipJudgment.cases.Member.make({}),
-    });
+    const expectedText =
+      '{"record":{"taxonId":{"taxonomy":"ncbi","id":"123","revision":["caller"]},"abundance":0.37,"metadata":{"sample":"A17","note":null}},"judgment":{"_tag":"Member"}}';
 
     expect(result.stdout).toEqual([expectedText]);
   }).pipe(Effect.provide(NodeServices.layer)),
@@ -314,15 +321,15 @@ it.effect("retains a quantifier clarification node in JSON after scanning the co
     );
 
     expect(Result.isSuccess(result.outcome)).toBe(true);
-    const expectedTarget = TaxonSet.of(TaxonName.make("Quercus"));
 
-    const expected = Documents.QuantifierJudgment.cases.MultipleTaxaInTarget.make({
-      quantifier: "all",
-      target: expectedTarget,
-    });
+    const expectedText =
+      '{"_tag":"MultipleTaxaInTarget","quantifier":"all","target":{"_tag":"Taxon","record":{"scientificName":"Quercus"}}}';
 
-    const expectedText = yield* TestJson.encode(expected);
     expect(result.stdout).toEqual([expectedText]);
+    const wire = yield* TestJson.decode(Array.head(result.stdout).pipe(Option.getOrThrow));
+    expect(wire).toHaveProperty("_tag", "MultipleTaxaInTarget");
+    expect(wire).toHaveProperty("target._tag", "Taxon");
+    expect(wire).toHaveProperty("quantifier", "all");
     expect(result.requests).toHaveLength(2);
   }),
 );
@@ -373,20 +380,26 @@ it.effect("preserves all five native buckets, duplicate records and within-bucke
       Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(line),
     );
 
-    const expectedTarget = TaxonSet.of(TaxonName.make("Quercus"));
+    const expected = yield* TestJson.decode(`[
+      { "record": "A17", "judgment": { "_tag": "Member" } },
+      { "record": "A17", "judgment": { "_tag": "Member" } },
+      { "record": "B42", "judgment": { "_tag": "NotMember" } },
+      { "record": "mixed", "judgment": { "_tag": "MixedMembership" } },
+      { "record": "unknown", "judgment": { "_tag": "Undetermined" } },
+      { "record": "review", "judgment": {
+        "_tag": "MultipleTaxaInTarget",
+        "target": { "_tag": "Taxon", "record": { "scientificName": "Quercus" } }
+      } }
+    ]`);
 
-    const expectedClarification = Documents.MembershipJudgment.cases.MultipleTaxaInTarget.make({
-      target: expectedTarget,
-    });
-
-    expect(wire).toEqual([
-      { record: "A17", judgment: Documents.MembershipJudgment.cases.Member.make({}) },
-      { record: "A17", judgment: Documents.MembershipJudgment.cases.Member.make({}) },
-      { record: "B42", judgment: Documents.MembershipJudgment.cases.NotMember.make({}) },
-      { record: "mixed", judgment: Documents.MembershipJudgment.cases.MixedMembership.make({}) },
-      { record: "unknown", judgment: Documents.MembershipJudgment.cases.Undetermined.make({}) },
-      { record: "review", judgment: expectedClarification },
-    ]);
+    expect(wire).toEqual(expected);
+    expect(wire[0]).toHaveProperty("judgment._tag", "Member");
+    expect(wire[1]).toHaveProperty("judgment._tag", "Member");
+    expect(wire[2]).toHaveProperty("judgment._tag", "NotMember");
+    expect(wire[3]).toHaveProperty("judgment._tag", "MixedMembership");
+    expect(wire[4]).toHaveProperty("judgment._tag", "Undetermined");
+    expect(wire[5]).toHaveProperty("judgment._tag", "MultipleTaxaInTarget");
+    expect(wire[5]).toHaveProperty("judgment.target._tag", "Taxon");
     expect(result.requests).toHaveLength(1);
   }),
 );
@@ -438,12 +451,17 @@ it.effect.each([
     file: "records.txt",
     contents: '{"label":"A17","extra":[1,null]}\n',
     flags: ["--records-format", "jsonl"],
-    record: { label: "A17", extra: [1, null] },
+    expectedJson: '{"record":{"label":"A17","extra":[1,null]},"judgment":{"_tag":"Member"}}',
   },
-  { file: "records.json", contents: "A17\n", flags: ["--records-format", "text"], record: "A17" },
+  {
+    file: "records.json",
+    contents: "A17\n",
+    flags: ["--records-format", "text"],
+    expectedJson: '{"record":"A17","judgment":{"_tag":"Member"}}',
+  },
 ])(
   "lets the role-specific format override the record filename: $file",
-  ({ file, contents, flags, record }) =>
+  ({ file, contents, flags, expectedJson }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const directory = yield* fs.makeTempDirectoryScoped();
@@ -465,12 +483,7 @@ it.effect.each([
 
       expect(Result.isSuccess(result.outcome)).toBe(true);
 
-      const expectedText = yield* TestJson.encode({
-        record,
-        judgment: Documents.MembershipJudgment.cases.Member.make({}),
-      });
-
-      expect(result.stdout).toEqual([expectedText]);
+      expect(result.stdout).toEqual([expectedJson]);
     }).pipe(Effect.provide(NodeServices.layer)),
 );
 
@@ -508,27 +521,43 @@ it.effect.each([
 );
 
 it.effect.each([
-  { command: "all", native: Documents.QuantifierJudgment.cases.Yes.make({ quantifier: "all" }) },
-  { command: "any", native: Documents.QuantifierJudgment.cases.No.make({ quantifier: "any" }) },
-  { command: "none", native: Documents.QuantifierJudgment.cases.Yes.make({ quantifier: "none" }) },
-])("retains native vacuous behavior on empty record inputs: $command", ({ command, native }) =>
-  Effect.gen(function* () {
-    const result = yield* invoke([
-      "mem",
-      command,
-      "--target",
-      "Quercus",
-      "--model",
-      "custom/model",
-      "--format",
-      "json",
-    ]);
+  {
+    command: "all",
+    tag: "Yes",
+    expectedJson: '{"_tag":"Yes","quantifier":"all"}',
+  },
+  {
+    command: "any",
+    tag: "No",
+    expectedJson: '{"_tag":"No","quantifier":"any"}',
+  },
+  {
+    command: "none",
+    tag: "Yes",
+    expectedJson: '{"_tag":"Yes","quantifier":"none"}',
+  },
+])(
+  "retains native vacuous behavior on empty record inputs: $command",
+  ({ command, expectedJson, tag }) =>
+    Effect.gen(function* () {
+      const result = yield* invoke([
+        "mem",
+        command,
+        "--target",
+        "Quercus",
+        "--model",
+        "custom/model",
+        "--format",
+        "json",
+      ]);
 
-    expect(Result.isSuccess(result.outcome)).toBe(true);
-    const nativeText = yield* TestJson.encode(native);
-    expect(result.stdout).toEqual([nativeText]);
-    expect(result.requests).toEqual([]);
-  }),
+      expect(Result.isSuccess(result.outcome)).toBe(true);
+      expect(result.stdout).toEqual([expectedJson]);
+      const wire = yield* TestJson.decode(Array.head(result.stdout).pipe(Option.getOrThrow));
+      expect(wire).toHaveProperty("_tag", tag);
+      expect(wire).toHaveProperty("quantifier", command);
+      expect(result.requests).toEqual([]);
+    }),
 );
 
 it.effect.each([
@@ -581,14 +610,10 @@ it.effect.each([
 
       expect(Result.isFailure(result.outcome)).toBe(true);
 
-      const expectedRow = {
-        record: "A17",
-        judgment: Documents.MembershipJudgment.cases.Member.make({}),
-      };
-
-      const expectedText = yield* TestJson.encode(expectedRow);
       expect(result.output).toBe(
-        format === "jsonl" ? `${expectedText}\n` : `${prefix}Member\tA17\t\n`,
+        format === "jsonl"
+          ? '{"record":"A17","judgment":{"_tag":"Member"}}\n'
+          : `${prefix}Member\tA17\t\n`,
       );
       const stderr = yield* TestJson.encode(result.stderr);
       expect(stderr).toContain(missing);
@@ -648,21 +673,31 @@ it.effect("retains an undetermined quantifier without clarification text in TSV"
 );
 
 it.effect.each([
-  { text: "A17\n", flags: [], record: "A17" },
-  { text: '{"label":"A17","extra":true}\n', flags: [], record: '{"label":"A17","extra":true}' },
+  {
+    text: "A17\n",
+    flags: [],
+    expectedJson: '{"record":"A17","judgment":{"_tag":"Member"}}',
+  },
+  {
+    text: '{"label":"A17","extra":true}\n',
+    flags: [],
+    expectedJson:
+      '{"record":"{\\"label\\":\\"A17\\",\\"extra\\":true}","judgment":{"_tag":"Member"}}',
+  },
   {
     text: '{"label":"A17","extra":true}\n',
     flags: ["--records-format", "jsonl"],
-    record: { label: "A17", extra: true },
+    expectedJson: '{"record":{"label":"A17","extra":true},"judgment":{"_tag":"Member"}}',
   },
   {
     text: '[{"scientificName":"Quercus robur","abundance":0.5}]',
     flags: ["--records-format", "json"],
-    record: { scientificName: "Quercus robur", abundance: 0.5 },
+    expectedJson:
+      '{"record":{"scientificName":"Quercus robur","abundance":0.5},"judgment":{"_tag":"Member"}}',
   },
 ])(
   "reads record stdin using the explicit encoding or default text: $flags",
-  ({ text, flags, record }) =>
+  ({ text, flags, expectedJson }) =>
     Effect.gen(function* () {
       const result = yield* invoke(
         [
@@ -683,12 +718,7 @@ it.effect.each([
 
       expect(Result.isSuccess(result.outcome)).toBe(true);
 
-      const expectedText = yield* TestJson.encode({
-        record,
-        judgment: Documents.MembershipJudgment.cases.Member.make({}),
-      });
-
-      expect(result.stdout).toEqual([expectedText]);
+      expect(result.stdout).toEqual([expectedJson]);
     }),
 );
 
@@ -746,13 +776,7 @@ it.effect(
 
       expect(Result.isFailure(result.outcome)).toBe(true);
 
-      const expectedRow = {
-        record: "A17",
-        judgment: Documents.MembershipJudgment.cases.Member.make({}),
-      };
-
-      const expectedText = yield* TestJson.encode(expectedRow);
-      expect(result.stdout).toEqual([expectedText]);
+      expect(result.stdout).toEqual(['{"record":"A17","judgment":{"_tag":"Member"}}']);
       const stderr = yield* TestJson.encode(result.stderr);
       expect(stderr).toContain("unusable answer");
     }),
@@ -794,21 +818,24 @@ it.effect.each([
   {
     command: "all",
     choices: ["undetermined", "mixed"],
-    native: Documents.QuantifierJudgment.cases.No.make({ quantifier: "all" }),
+    expectedTag: "No",
+    expectedJson: '{"_tag":"No","quantifier":"all"}',
   },
   {
     command: "any",
     choices: ["undetermined", "member"],
-    native: Documents.QuantifierJudgment.cases.Yes.make({ quantifier: "any" }),
+    expectedTag: "Yes",
+    expectedJson: '{"_tag":"Yes","quantifier":"any"}',
   },
   {
     command: "none",
     choices: ["undetermined", "member"],
-    native: Documents.QuantifierJudgment.cases.No.make({ quantifier: "none" }),
+    expectedTag: "No",
+    expectedJson: '{"_tag":"No","quantifier":"none"}',
   },
 ])(
   "retains native decisive-answer ordering after uncertainty: $command",
-  ({ command, choices, native }) =>
+  ({ command, choices, expectedJson, expectedTag }) =>
     Effect.gen(function* () {
       const result = yield* invoke(
         [
@@ -831,8 +858,10 @@ it.effect.each([
       );
 
       expect(Result.isSuccess(result.outcome)).toBe(true);
-      const nativeText = yield* TestJson.encode(native);
-      expect(result.stdout).toEqual([nativeText]);
+      expect(result.stdout).toEqual([expectedJson]);
+      const wire = yield* TestJson.decode(Array.head(result.stdout).pipe(Option.getOrThrow));
+      expect(wire).toHaveProperty("_tag", expectedTag);
+      expect(wire).toHaveProperty("quantifier", command);
       expect(result.requests).toHaveLength(2);
     }),
 );
@@ -862,14 +891,10 @@ it.effect(
       );
 
       expect(Result.isSuccess(result.outcome)).toBe(true);
-      const expectedTarget = TaxonSet.of(TaxonName.make("Quercus"));
 
-      const expected = Documents.QuantifierJudgment.cases.MultipleTaxaInTarget.make({
-        quantifier: "any",
-        target: expectedTarget,
-      });
+      const expectedText =
+        '{"_tag":"MultipleTaxaInTarget","quantifier":"any","target":{"_tag":"Taxon","record":{"scientificName":"Quercus"}}}';
 
-      const expectedText = yield* TestJson.encode(expected);
       expect(result.stdout).toEqual([expectedText]);
       expect(result.requests).toHaveLength(1);
     }),
@@ -927,13 +952,7 @@ it.effect("handles the empty target through the native primitive without a provi
 
     expect(Result.isSuccess(result.outcome)).toBe(true);
 
-    const expectedRow = {
-      record: "A17",
-      judgment: Documents.MembershipJudgment.cases.NotMember.make({}),
-    };
-
-    const expectedText = yield* TestJson.encode(expectedRow);
-    expect(result.stdout).toEqual([expectedText]);
+    expect(result.stdout).toEqual(['{"record":"A17","judgment":{"_tag":"NotMember"}}']);
     expect(result.requests).toEqual([]);
   }),
 );

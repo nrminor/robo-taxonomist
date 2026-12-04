@@ -26,13 +26,13 @@ import {
   TaxonomyHint,
 } from "../src/index.ts";
 
-const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
+const ProviderAnswers = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
 
 const answer = (
   label: string,
   [sameTaxon, withinTaxon, noMatch, undetermined]: readonly [number, number, number, number],
 ): DecisionModel.ProviderClassifyAnswer =>
-  Classify({
+  ProviderAnswers.Classify({
     label,
     probabilities: { sameTaxon, withinTaxon, noMatch, undetermined },
   });
@@ -219,7 +219,7 @@ it.effect("leaves split positive answers unaccepted and retains the model's scor
     DecisionModel.make({
       decide: () =>
         Effect.succeed({
-          answers: { r0t0: Classify(reported) },
+          answers: { r0t0: ProviderAnswers.Classify(reported) },
           usage: { inputTokens: undefined, outputTokens: undefined },
         }),
     }),
@@ -835,10 +835,12 @@ it.effect("reuses the default 16-record serial batches while keeping the full pa
 );
 
 it.effect("propagates provider failure without returning a partial ranking", () => {
+  const reason = new AiError.UnknownError({ description: "fixture failure" });
+
   const failure = AiError.make({
     module: "TestProvider",
     method: "decide",
-    reason: new AiError.UnknownError({ description: "fixture failure" }),
+    reason,
   });
 
   let calls = 0;

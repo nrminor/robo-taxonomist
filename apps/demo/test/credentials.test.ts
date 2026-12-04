@@ -8,9 +8,13 @@ import { execPath } from "node:process";
 import { fileURLToPath } from "node:url";
 import * as TestJson from "./Json.ts";
 
-const cli = fileURLToPath(new URL("../node_modules/varlock/bin/cli.js", import.meta.url));
+const cliUrl = new URL("../node_modules/varlock/bin/cli.js", import.meta.url);
 
-const envSchema = fileURLToPath(new URL("../.env.schema", import.meta.url));
+const cli = fileURLToPath(cliUrl);
+
+const envSchemaUrl = new URL("../.env.schema", import.meta.url);
+
+const envSchema = fileURLToPath(envSchemaUrl);
 
 const account = "0123456789abcdef0123456789abcdef";
 
@@ -31,7 +35,11 @@ const runCli = Effect.fn("VarlockTest.runCli")(
   function* (args: readonly string[], credentials: Readonly<Record<string, string>> = {}) {
     const fs = yield* FileSystem.FileSystem;
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: "demo-credentials-" });
+
+    const directory = yield* fs.makeTempDirectoryScoped({
+      prefix: "demo-credentials-",
+    });
+
     yield* fs.copyFile(envSchema, join(directory, ".env.schema"));
 
     const child = yield* spawner.spawn(
@@ -120,7 +128,11 @@ it.live("injects only vars into the child and redacts its piped output", () =>
 
 it.live.each([
   { name: "invalid account ID", account: "invalid", token },
-  { name: "whitespace in token", account, token: "DUMMY token with invalid spaces 123456789" },
+  {
+    name: "whitespace in token",
+    account,
+    token: "DUMMY token with invalid spaces 123456789",
+  },
 ])("rejects invalid configuration before starting the child: $name", ({ account, token }) =>
   Effect.gen(function* () {
     const result = yield* runCli(

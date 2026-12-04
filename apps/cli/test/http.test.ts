@@ -1,9 +1,12 @@
 import { expect, it } from "@effect/vitest";
+import { TypeSafeSchema } from "@effect/ai-typesafe";
 import {
+  Array,
   ConfigProvider,
   Deferred,
   Effect,
   Fiber,
+  HashMap,
   Layer,
   Match,
   Record,
@@ -201,11 +204,15 @@ it.effect(
           yield* Deferred.await(firstWindow);
 
           const answers = Record.map(payload.questions, (_question, questionId) => {
-            const choice = questionId.endsWith("t2")
-              ? "noMatch"
-              : questionId.endsWith("t3")
-                ? "undetermined"
-                : "withinTaxon";
+            let choice: "noMatch" | "undetermined" | "withinTaxon";
+
+            if (questionId.endsWith("t2")) {
+              choice = "noMatch";
+            } else if (questionId.endsWith("t3")) {
+              choice = "undetermined";
+            } else {
+              choice = "withinTaxon";
+            }
 
             return {
               type: "choice",
@@ -311,12 +318,12 @@ it.effect(
     }),
 );
 
-const membershipReply = (choices: readonly string[]) => ({
-  model: "fixture-model",
-  answers: Record.fromEntries(
-    choices.map((choice, index) => [
-      `record${index}`,
-      {
+const membershipReply = (choices: readonly string[]) => {
+  const answersById = Array.reduce(
+    choices,
+    HashMap.empty<string, typeof TypeSafeSchema.ChoiceAnswer.Type>(),
+    (answers, choice, index) => {
+      const answer: typeof TypeSafeSchema.ChoiceAnswer.Type = {
         type: "choice",
         choice,
         confidence: 1,
@@ -328,10 +335,20 @@ const membershipReply = (choices: readonly string[]) => ({
           multipleTarget0: 0,
           [choice]: 1,
         },
-      },
-    ]),
-  ),
-});
+      };
+
+      return HashMap.set(answers, `record${index}`, answer);
+    },
+  );
+
+  const answers: { [questionId: string]: typeof TypeSafeSchema.ChoiceAnswer.Type } = {};
+
+  HashMap.forEach(answersById, (answer, questionId) => {
+    answers[questionId] = answer;
+  });
+
+  return { model: "fixture-model", answers };
+};
 
 it.effect.each([
   {
@@ -998,10 +1015,27 @@ it.effect(
         metadata: { sample: ["A17", null] },
       });
 
-      const result = yield* client.sets.relation({
+      const [result, response] = yield* client.sets.relation({
         payload: { left, right },
         query: { relation: "overlap" },
+        responseMode: "decoded-and-response",
       });
+
+      const json = yield* response.json;
+
+      const expectedJson = yield* TestJson.decode(`{
+        "_tag": "MultipleTaxaInSet",
+        "relation": "overlap",
+        "side": "right",
+        "taxon": {
+          "_tag": "Taxon",
+          "record": { "taxonId": { "taxonomy": "ncbi", "id": "123", "release": "2026" } }
+        }
+      }`);
+
+      expect(json).toEqual(expectedJson);
+      expect(json).not.toHaveProperty("taxon.record.metadata");
+      expect(json).not.toHaveProperty("taxon.record.taxonId.curator");
 
       const expectedTaxon = TaxonSet.of(
         Documents.RecordDocument.make({

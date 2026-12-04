@@ -13,12 +13,10 @@ import {
   MutableRef,
   Option,
   Predicate,
-  Record,
   Result,
   Schema,
-  String,
 } from "effect";
-import { AiError, Decision, DecisionModel } from "effect/ai";
+import { AiError, DecisionModel } from "effect/ai";
 import {
   AcceptancePolicy,
   Errors,
@@ -26,19 +24,22 @@ import {
   TaxonSet,
   TaxonSetRelationJudgment,
 } from "../src/index.ts";
-import { Difference, Union, taxonSetSchema } from "../src/schemas.ts";
+import { taxonSetSchema } from "../src/schemas.ts";
 import * as TestJson from "./Json.ts";
 
-const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
+const ProviderAnswers = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
 
-const relationCases = TaxonSetRelationJudgment.cases;
+function relationQuestion(decisions: unknown) {
+  const { relation } = Schema.decodeUnknownSync(Schema.Struct({ relation: Schema.Unknown }), {
+    onExcessProperty: "error",
+  })(decisions);
 
-function relationQuestion(decisions: Readonly<Record<string, Decision.Any>>) {
-  const question = Option.getOrThrow(Record.get(decisions, "relation"));
+  const classification = Schema.TaggedStruct("Classify", {
+    instructions: Schema.String,
+    criteria: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+  });
 
-  if (!Predicate.isTagged(question, "Classify")) throw new Error("Expected classification");
-
-  return question;
+  return Schema.decodeUnknownSync(classification)(relation);
 }
 
 it("constructs an empty set from an empty collection", () => {
@@ -65,7 +66,7 @@ it("constructs one union retaining operand order, repetitions and supplied subtr
   const nested = TaxonSet.union(oak, beech);
   const none = TaxonSet.empty();
   const result = TaxonSet.unionAll([nested, oak, none, oak]);
-  assert(result instanceof Union);
+  assert(taxonSetSchema.guards.Union(result));
   expect(result.operands).toHaveLength(4);
   expect(result.operands[0]).toBe(nested);
   expect(result.operands[1]).toBe(oak);
@@ -84,7 +85,7 @@ it("captures a collection without retaining its mutable operand array", () => {
   inputs.push(oak);
   expect(first).not.toBe(second);
 
-  if (!Predicate.isTagged(first, "Union") || !Predicate.isTagged(second, "Union"))
+  if (!taxonSetSchema.guards.Union(first) || !taxonSetSchema.guards.Union(second))
     throw new Error("Expected unions");
   expect(first.operands).not.toBe(second.operands);
   expect(first.operands).toHaveLength(2);
@@ -108,7 +109,7 @@ it("consumes an iterable once while retaining repeated occurrences", () => {
 
   const result = TaxonSet.unionAll(inputs);
   expect(iterations).toBe(1);
-  assert(result instanceof Union);
+  assert(taxonSetSchema.guards.Union(result));
   expect(result.operands).toEqual([oak, beech, oak]);
 });
 
@@ -132,14 +133,14 @@ it("preserves syntax with fresh parents and shared readonly children", () => {
   const second = TaxonSet.union(oak, beech);
   expect(first).not.toBe(second);
 
-  assert(first instanceof Union);
-  assert(second instanceof Union);
+  assert(taxonSetSchema.guards.Union(first));
+  assert(taxonSetSchema.guards.Union(second));
   expect(first.operands).not.toBe(second.operands);
   expect(first.operands[0]).toBe(oak);
   expect(first.operands[1]).toBe(beech);
   const remaining = TaxonSet.difference(first, oak);
 
-  if (!Predicate.isTagged(remaining, "Difference")) throw new Error("Expected difference");
+  if (!taxonSetSchema.guards.Difference(remaining)) throw new Error("Expected difference");
   expect(remaining.left).toBe(first);
   expect(remaining.right).toBe(oak);
   expect(first.operands).toEqual([oak, beech]);
@@ -155,8 +156,8 @@ it("preserves literal Empty and derived syntax without normalization", () => {
   const another = TaxonSet.intersection(a, none);
 
   if (
-    !Predicate.isTagged(intersection, "Intersection") ||
-    !Predicate.isTagged(another, "Intersection")
+    !taxonSetSchema.guards.Intersection(intersection) ||
+    !taxonSetSchema.guards.Intersection(another)
   )
     throw new Error("Expected intersections");
   expect(intersection.operands).toEqual([a, none]);
@@ -165,29 +166,29 @@ it("preserves literal Empty and derived syntax without normalization", () => {
   expect(intersection.operands).not.toBe(another.operands);
   expect(intersection).not.toBe(another);
   const complement = TaxonSet.complement(a, b);
-  assert(complement instanceof Difference);
+  assert(taxonSetSchema.guards.Difference(complement));
   expect(complement.left).toBe(b);
   expect(complement.right).toBe(a);
   const symmetric = TaxonSet.symmetricDifference(a, b);
-  assert(symmetric instanceof Union);
+  assert(taxonSetSchema.guards.Union(symmetric));
   expect(symmetric.operands).toHaveLength(2);
   const [leftOnly, rightOnly] = symmetric.operands;
-  assert(leftOnly instanceof Difference);
-  assert(rightOnly instanceof Difference);
+  assert(taxonSetSchema.guards.Difference(leftOnly));
+  assert(taxonSetSchema.guards.Difference(rightOnly));
   expect(leftOnly.left).toBe(a);
   expect(leftOnly.right).toBe(b);
   expect(rightOnly.left).toBe(b);
   expect(rightOnly.right).toBe(a);
 
   const selfDifference = TaxonSet.difference(a, a);
-  assert(selfDifference instanceof Difference);
+  assert(taxonSetSchema.guards.Difference(selfDifference));
   expect(selfDifference.left).toBe(a);
   expect(selfDifference.right).toBe(a);
 
   const inner = TaxonSet.union(a, b);
   const nested = TaxonSet.union(inner, a);
-  assert(nested instanceof Union);
-  assert(inner instanceof Union);
+  assert(taxonSetSchema.guards.Union(nested));
+  assert(taxonSetSchema.guards.Union(inner));
   expect(inner.operands).toEqual([a, b]);
   expect(nested.operands).toHaveLength(2);
   expect(nested.operands[0]).toBe(inner);
@@ -202,33 +203,26 @@ const operations = [
   ["disjoint", TaxonSet.disjoint, "No", "Yes", "partialOverlap", "disjoint"],
 ] as const;
 
-// Literal provider protocol, independent of production criteria and projection tables.
-const baseRelationLabels = [
-  "equal",
-  "properSubset",
-  "properSuperset",
-  "partialOverlap",
-  "disjoint",
-  "bothEmpty",
-  "leftEmpty",
-  "rightEmpty",
-  "undetermined",
-] as const;
+const baseProbabilities = {
+  equal: 0,
+  properSubset: 0,
+  properSuperset: 0,
+  partialOverlap: 0,
+  disjoint: 0,
+  bothEmpty: 0,
+  leftEmpty: 0,
+  rightEmpty: 0,
+  undetermined: 0,
+};
+
+const defaultDiagnoses = { multipleLeft0: 0, multipleRight0: 0 };
 
 function relationProbabilities(
-  probabilities: Readonly<Record<string, number>>,
-  diagnoses: Readonly<Record<string, number>> = { multipleLeft0: 0, multipleRight0: 0 },
+  probabilities: Partial<typeof baseProbabilities & typeof defaultDiagnoses>,
+  diagnoses: Partial<typeof defaultDiagnoses> = defaultDiagnoses,
 ) {
   return {
-    equal: 0,
-    properSubset: 0,
-    properSuperset: 0,
-    partialOverlap: 0,
-    disjoint: 0,
-    bothEmpty: 0,
-    leftEmpty: 0,
-    rightEmpty: 0,
-    undetermined: 0,
+    ...baseProbabilities,
     ...diagnoses,
     ...probabilities,
   };
@@ -251,15 +245,13 @@ it.effect.each(operations)(
           expect(state).toHaveProperty("nodes.length", 2);
           expect(state).toHaveProperty("nodes.0.record", { scientificName: "A" });
           expect(state).toHaveProperty("nodes.1.record", { scientificName: "C" });
-          const question = relationQuestion(decisions);
+          relationQuestion(decisions);
 
           return Effect.succeed({
             answers: {
-              relation: Classify({
+              relation: ProviderAnswers.Classify({
                 label: "multipleRight0",
-                probabilities: Record.map(question.criteria, (_value, key) =>
-                  key === "multipleRight0" ? 1 : 0,
-                ),
+                probabilities: relationProbabilities({ multipleRight0: 1 }),
               }),
             },
             usage: { inputTokens: undefined, outputTokens: undefined },
@@ -271,7 +263,7 @@ it.effect.each(operations)(
     return Effect.gen(function* () {
       const result = yield* operation(left, right);
 
-      const expected = relationCases.MultipleTaxaInSet.make({
+      const expected = TaxonSetRelationJudgment.cases.MultipleTaxaInSet.make({
         relation,
         side: "right",
         taxon: right,
@@ -307,15 +299,18 @@ it.effect(
             "right": 3
           }`),
           );
-          const question = relationQuestion(decisions);
+          relationQuestion(decisions);
 
           return Effect.succeed({
             answers: {
-              relation: Classify({
+              relation: ProviderAnswers.Classify({
                 label: "multipleLeft1",
-                probabilities: Record.map(question.criteria, (_value, key) =>
-                  key === "multipleLeft1" ? 1 : 0,
-                ),
+                probabilities: {
+                  ...baseProbabilities,
+                  multipleLeft0: 0,
+                  multipleLeft1: 1,
+                  multipleRight0: 0,
+                },
               }),
             },
             usage: { inputTokens: undefined, outputTokens: undefined },
@@ -327,7 +322,7 @@ it.effect(
     return Effect.gen(function* () {
       const result = yield* TaxonSet.overlaps(left, birch);
 
-      const expected = relationCases.MultipleTaxaInSet.make({
+      const expected = TaxonSetRelationJudgment.cases.MultipleTaxaInSet.make({
         relation: "overlap",
         side: "left",
         taxon: beech,
@@ -371,12 +366,12 @@ it.effect.each([
     for (const [index, [relation, operation]] of operations.entries()) {
       const comparison = yield* operation(left, right);
       const expectedTag = Array.get(expected, index).pipe(Option.getOrThrow);
-      expect(comparison).toEqual(relationCases[expectedTag].make({ relation }));
+      expect(comparison).toEqual(TaxonSetRelationJudgment.cases[expectedTag].make({ relation }));
     }
   }).pipe(
     Effect.provide(
       relationLayer(
-        Classify({
+        ProviderAnswers.Classify({
           label,
           probabilities: relationProbabilities({ [label]: 1 }),
         }),
@@ -397,11 +392,13 @@ it.effect.each([
         TaxonSet.of(TaxonName.make("B")),
       );
 
-      expect(subset).toEqual(relationCases[expectedTag].make({ relation: "subset" }));
+      expect(subset).toEqual(
+        TaxonSetRelationJudgment.cases[expectedTag].make({ relation: "subset" }),
+      );
     }).pipe(
       Effect.provide(
         relationLayer(
-          Classify({
+          ProviderAnswers.Classify({
             label,
             probabilities: relationProbabilities(probabilities),
           }),
@@ -417,11 +414,13 @@ it.effect("keeps a grouped probability tie unresolved", () =>
       TaxonSet.of(TaxonName.make("B")),
     );
 
-    expect(subset).toEqual(relationCases.Undetermined.make({ relation: "subset" }));
+    expect(subset).toEqual(
+      TaxonSetRelationJudgment.cases.Undetermined.make({ relation: "subset" }),
+    );
   }).pipe(
     Effect.provide(
       relationLayer(
-        Classify({
+        ProviderAnswers.Classify({
           label: "properSuperset",
           probabilities: relationProbabilities({
             equal: 0.1,
@@ -466,25 +465,58 @@ it.effect(
             "right": 2
           }`),
           );
+
           const question = relationQuestion(decisions);
-          expect(Record.keys(question.criteria)).toEqual([
-            ...baseRelationLabels,
-            "multipleLeft0",
-            "multipleRight0",
-            "multipleRight1",
-            "multipleRight2",
-          ]);
-          expect(question.criteria.multipleRight0).toContain("Right taxon node 3 ");
-          expect(question.criteria.multipleRight1).toContain("Right taxon node 1 ");
-          expect(question.criteria.multipleRight2).toContain("Right taxon node 5 ");
+          const stringMatcher: unknown = expect.any(globalThis.String);
+          const rightNode3: unknown = expect.stringContaining("Right taxon node 3 ");
+          const rightNode1: unknown = expect.stringContaining("Right taxon node 1 ");
+          const rightNode5: unknown = expect.stringContaining("Right taxon node 5 ");
+
+          expect(question.criteria).toStrictEqual({
+            equal: stringMatcher,
+            properSubset: stringMatcher,
+            properSuperset: stringMatcher,
+            partialOverlap: stringMatcher,
+            disjoint: stringMatcher,
+            bothEmpty: stringMatcher,
+            leftEmpty: stringMatcher,
+            rightEmpty: stringMatcher,
+            undetermined: stringMatcher,
+            multipleLeft0: stringMatcher,
+            multipleRight0: rightNode3,
+            multipleRight1: rightNode1,
+            multipleRight2: rightNode5,
+          });
+
+          const ExpectedCriteria = Schema.Struct({
+            multipleRight0: Schema.String.check(Schema.isPattern(/Right taxon node 3 /u)),
+            multipleRight1: Schema.String.check(Schema.isPattern(/Right taxon node 1 /u)),
+            multipleRight2: Schema.String.check(Schema.isPattern(/Right taxon node 5 /u)),
+          });
+
+          const matchesExpectedCriteria = Schema.is(ExpectedCriteria);
+
+          expect(question.criteria).toSatisfy(matchesExpectedCriteria);
 
           return Effect.succeed({
             answers: {
-              relation: Classify({
+              relation: ProviderAnswers.Classify({
                 label: "multipleRight2",
-                probabilities: Record.map(question.criteria, (_value, key) =>
-                  key === "multipleRight2" ? 1 : 0,
-                ),
+                probabilities: {
+                  equal: 0,
+                  properSubset: 0,
+                  properSuperset: 0,
+                  partialOverlap: 0,
+                  disjoint: 0,
+                  bothEmpty: 0,
+                  leftEmpty: 0,
+                  rightEmpty: 0,
+                  undetermined: 0,
+                  multipleLeft0: 0,
+                  multipleRight0: 0,
+                  multipleRight1: 0,
+                  multipleRight2: 1,
+                },
               }),
             },
             usage: { inputTokens: undefined, outputTokens: undefined },
@@ -496,7 +528,7 @@ it.effect(
     return Effect.gen(function* () {
       const result = yield* TaxonSet.overlaps(left, right);
 
-      const expected = relationCases.MultipleTaxaInSet.make({
+      const expected = TaxonSetRelationJudgment.cases.MultipleTaxaInSet.make({
         relation: "overlap",
         side: "right",
         taxon: duplicate,
@@ -506,6 +538,7 @@ it.effect(
 
       if (!TaxonSetRelationJudgment.guards.MultipleTaxaInSet(result))
         throw new Error("Expected clarification");
+
       expect(result.taxon).toBe(duplicate);
       expect(result.taxon).not.toBe(a);
     }).pipe(Effect.provide(layer));
@@ -549,15 +582,41 @@ it.effect("keeps a shared DAG compact with bounded source-name reads", () => {
           TestJson.decodeSync('{"_tag":"Union","operands":[12,12]}'),
         );
         expect(state).toHaveProperty("nodes.12.record", { scientificName: "A" });
+
         const question = relationQuestion(decisions);
+        const stringMatcher: unknown = expect.any(globalThis.String);
+
+        expect(question.criteria).toStrictEqual({
+          equal: stringMatcher,
+          properSubset: stringMatcher,
+          properSuperset: stringMatcher,
+          partialOverlap: stringMatcher,
+          disjoint: stringMatcher,
+          bothEmpty: stringMatcher,
+          leftEmpty: stringMatcher,
+          rightEmpty: stringMatcher,
+          undetermined: stringMatcher,
+          multipleLeft0: stringMatcher,
+          multipleRight0: stringMatcher,
+        });
 
         return Effect.succeed({
           answers: {
-            relation: Classify({
+            relation: ProviderAnswers.Classify({
               label: "equal",
-              probabilities: Record.map(question.criteria, (_value, key) =>
-                key === "equal" ? 1 : 0,
-              ),
+              probabilities: {
+                equal: 1,
+                properSubset: 0,
+                properSuperset: 0,
+                partialOverlap: 0,
+                disjoint: 0,
+                bothEmpty: 0,
+                leftEmpty: 0,
+                rightEmpty: 0,
+                undetermined: 0,
+                multipleLeft0: 0,
+                multipleRight0: 0,
+              },
             }),
           },
           usage: { inputTokens: undefined, outputTokens: undefined },
@@ -568,7 +627,9 @@ it.effect("keeps a shared DAG compact with bounded source-name reads", () => {
 
   return Effect.gen(function* () {
     const equivalence = yield* TaxonSet.equivalent(expression, expression);
-    expect(equivalence).toEqual(relationCases.Yes.make({ relation: "equivalent" }));
+    expect(equivalence).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "equivalent" }),
+    );
     expect(MutableRef.get(leafReads)).toBeLessThanOrEqual(64);
   }).pipe(Effect.provide(layer));
 });
@@ -579,6 +640,7 @@ it.effect.each([
     "cycle",
     () => {
       const branch = TaxonSet.union(TaxonSet.empty(), TaxonSet.empty());
+      // Approved exception: create a cycle in a nominal graph to test rejection before transport.
       Object.assign(branch, { operands: [branch] });
 
       return branch;
@@ -600,6 +662,7 @@ it.effect.each([
     "empty operands",
     () => {
       const branch = TaxonSet.union(TaxonSet.empty(), TaxonSet.empty());
+      // Approved exception: empty a nominal union to test rejection before transport.
       Object.assign(branch, { operands: [] });
 
       return branch;
@@ -609,6 +672,7 @@ it.effect.each([
     "primitive child",
     () => {
       const branch = TaxonSet.difference(TaxonSet.empty(), TaxonSet.empty());
+      // Approved exception: insert a primitive child into a nominal graph to test rejection before transport.
       Object.assign(branch, { right: 17 });
 
       return branch;
@@ -648,7 +712,7 @@ it.effect("accepts an Effect-rescaled set answer despite zero confidence", () =>
       decide: () =>
         Effect.succeed({
           answers: {
-            relation: Classify({
+            relation: ProviderAnswers.Classify({
               label: "properSubset",
               confidence: 0,
               probabilities: relationProbabilities({ properSubset: 0.6, disjoint: 0.3 }),
@@ -666,18 +730,18 @@ it.effect("accepts an Effect-rescaled set answer despite zero confidence", () =>
       policy: AcceptancePolicy.make({ minimumSupport: 0.65, minimumMargin: 0.3 }),
     });
 
-    expect(subset).toEqual(relationCases.Yes.make({ relation: "subset" }));
+    expect(subset).toEqual(TaxonSetRelationJudgment.cases.Yes.make({ relation: "subset" }));
   }).pipe(Effect.provide(layer));
 });
 
 for (const [relation, operation, yesTag, noTag, yesLabel, noLabel] of operations) {
   it.effect.each([
-    [yesLabel, relationCases[yesTag].make({ relation })],
-    [noLabel, relationCases[noTag].make({ relation })],
-    ["undetermined", relationCases.Undetermined.make({ relation })],
+    [yesLabel, TaxonSetRelationJudgment.cases[yesTag].make({ relation })],
+    [noLabel, TaxonSetRelationJudgment.cases[noTag].make({ relation })],
+    ["undetermined", TaxonSetRelationJudgment.cases.Undetermined.make({ relation })],
     [
       "multipleLeft0",
-      relationCases.MultipleTaxaInSet.make({
+      TaxonSetRelationJudgment.cases.MultipleTaxaInSet.make({
         relation,
         side: "left",
         taxon: TaxonSet.of(TaxonName.make("A")),
@@ -685,7 +749,7 @@ for (const [relation, operation, yesTag, noTag, yesLabel, noLabel] of operations
     ],
     [
       "multipleRight0",
-      relationCases.MultipleTaxaInSet.make({
+      TaxonSetRelationJudgment.cases.MultipleTaxaInSet.make({
         relation,
         side: "right",
         taxon: TaxonSet.of(TaxonName.make("B")),
@@ -699,7 +763,7 @@ for (const [relation, operation, yesTag, noTag, yesLabel, noLabel] of operations
       const result = yield* operation(left, right).pipe(
         Effect.provide(
           relationLayer(
-            Classify({
+            ProviderAnswers.Classify({
               label,
               probabilities: relationProbabilities({ [label]: 1 }),
             }),
@@ -736,34 +800,56 @@ it.effect(
         decide: ({ decisions }) => {
           calls++;
           const question = relationQuestion(decisions);
-          expect(Record.keys(question.criteria)).toEqual([
-            ...baseRelationLabels,
-            "multipleLeft0",
-            "multipleLeft1",
-            "multipleLeft2",
-            "multipleRight0",
-            "multipleRight1",
-          ]);
-          expect(question.criteria.multipleLeft0).toContain("Left taxon node 3 ");
-          expect(question.criteria.multipleLeft1).toContain("Left taxon node 5 ");
-          expect(question.criteria.multipleLeft2).toContain("Left taxon node 2 ");
-          expect(question.criteria.multipleRight0).toContain("Right taxon node 7 ");
-          expect(question.criteria.multipleRight1).toContain("Right taxon node 3 ");
+          const stringMatcher: unknown = expect.any(globalThis.String);
+          expect(question.criteria).toStrictEqual({
+            equal: stringMatcher,
+            properSubset: stringMatcher,
+            properSuperset: stringMatcher,
+            partialOverlap: stringMatcher,
+            disjoint: stringMatcher,
+            bothEmpty: stringMatcher,
+            leftEmpty: stringMatcher,
+            rightEmpty: stringMatcher,
+            undetermined: stringMatcher,
+            multipleLeft0: stringMatcher,
+            multipleLeft1: stringMatcher,
+            multipleLeft2: stringMatcher,
+            multipleRight0: stringMatcher,
+            multipleRight1: stringMatcher,
+          });
+
+          const ExpectedCriteria = Schema.Struct({
+            multipleLeft0: Schema.String.check(Schema.isPattern(/Left taxon node 3 /u)),
+            multipleLeft1: Schema.String.check(Schema.isPattern(/Left taxon node 5 /u)),
+            multipleLeft2: Schema.String.check(Schema.isPattern(/Left taxon node 2 /u)),
+            multipleRight0: Schema.String.check(Schema.isPattern(/Right taxon node 7 /u)),
+            multipleRight1: Schema.String.check(Schema.isPattern(/Right taxon node 3 /u)),
+          });
+
+          const matchesExpectedCriteria = Schema.is(ExpectedCriteria);
+
+          expect(question.criteria).toSatisfy(matchesExpectedCriteria);
 
           return Effect.succeed({
             answers: {
-              relation: Classify({
+              relation: ProviderAnswers.Classify({
                 label: "multipleRight1",
-                probabilities: relationProbabilities(
-                  { multipleRight1: 1 },
-                  {
-                    multipleLeft0: 0,
-                    multipleLeft1: 0,
-                    multipleLeft2: 0,
-                    multipleRight0: 0,
-                    multipleRight1: 0,
-                  },
-                ),
+                probabilities: {
+                  equal: 0,
+                  properSubset: 0,
+                  properSuperset: 0,
+                  partialOverlap: 0,
+                  disjoint: 0,
+                  bothEmpty: 0,
+                  leftEmpty: 0,
+                  rightEmpty: 0,
+                  undetermined: 0,
+                  multipleLeft0: 0,
+                  multipleLeft1: 0,
+                  multipleLeft2: 0,
+                  multipleRight0: 0,
+                  multipleRight1: 1,
+                },
               }),
             },
             usage: { inputTokens: undefined, outputTokens: undefined },
@@ -775,7 +861,7 @@ it.effect(
     return Effect.gen(function* () {
       const result = yield* TaxonSet.isSubsetOf(left, right);
 
-      const expected = relationCases.MultipleTaxaInSet.make({
+      const expected = TaxonSetRelationJudgment.cases.MultipleTaxaInSet.make({
         relation: "subset",
         side: "right",
         taxon: a,
@@ -802,23 +888,44 @@ it.effect("uses only the listed literal Empty shortcuts, without certifying othe
 
   return Effect.gen(function* () {
     const emptySubset = yield* TaxonSet.isSubsetOf(empty, problematic);
-    expect(emptySubset).toEqual(relationCases.Yes.make({ relation: "subset" }));
+    expect(emptySubset).toEqual(TaxonSetRelationJudgment.cases.Yes.make({ relation: "subset" }));
+
     const properSubset = yield* TaxonSet.isProperSubsetOf(problematic, empty);
-    expect(properSubset).toEqual(relationCases.No.make({ relation: "proper-subset" }));
+    expect(properSubset).toEqual(
+      TaxonSetRelationJudgment.cases.No.make({ relation: "proper-subset" }),
+    );
+
     const emptyEquivalence = yield* TaxonSet.equivalent(empty, empty);
-    expect(emptyEquivalence).toEqual(relationCases.Yes.make({ relation: "equivalent" }));
+    expect(emptyEquivalence).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "equivalent" }),
+    );
+
     const leftEmptyOverlap = yield* TaxonSet.overlaps(empty, problematic);
-    expect(leftEmptyOverlap).toEqual(relationCases.No.make({ relation: "overlap" }));
+    expect(leftEmptyOverlap).toEqual(
+      TaxonSetRelationJudgment.cases.No.make({ relation: "overlap" }),
+    );
+
     const rightEmptyOverlap = yield* TaxonSet.overlaps(problematic, empty);
-    expect(rightEmptyOverlap).toEqual(relationCases.No.make({ relation: "overlap" }));
+    expect(rightEmptyOverlap).toEqual(
+      TaxonSetRelationJudgment.cases.No.make({ relation: "overlap" }),
+    );
+
     const leftEmptyDisjoint = yield* TaxonSet.disjoint(empty, problematic);
-    expect(leftEmptyDisjoint).toEqual(relationCases.Yes.make({ relation: "disjoint" }));
+    expect(leftEmptyDisjoint).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "disjoint" }),
+    );
+
     const rightEmptyDisjoint = yield* TaxonSet.disjoint(problematic, empty);
-    expect(rightEmptyDisjoint).toEqual(relationCases.Yes.make({ relation: "disjoint" }));
+    expect(rightEmptyDisjoint).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "disjoint" }),
+    );
+
     const invalidOperand = {};
     // @ts-expect-error Shortcut facts do not validate the unused right operand.
     const invalidOperandSubset = yield* TaxonSet.isSubsetOf(empty, invalidOperand);
-    expect(invalidOperandSubset).toEqual(relationCases.Yes.make({ relation: "subset" }));
+    expect(invalidOperandSubset).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "subset" }),
+    );
   }).pipe(Effect.provide(layer));
 });
 
@@ -828,6 +935,99 @@ it.effect("does not invent emptiness or inhabitation from nonliteral syntax", ()
   const nonliteralEmpty = TaxonSet.difference(a, a);
   const zeroNames = TaxonSet.union(empty, empty);
   const seen: unknown[] = [];
+  const stringMatcher: unknown = expect.any(globalThis.String);
+
+  const baseCriteria = {
+    equal: stringMatcher,
+    properSubset: stringMatcher,
+    properSuperset: stringMatcher,
+    partialOverlap: stringMatcher,
+    disjoint: stringMatcher,
+    bothEmpty: stringMatcher,
+    leftEmpty: stringMatcher,
+    rightEmpty: stringMatcher,
+    undetermined: stringMatcher,
+  };
+
+  const emptyNode = Schema.TaggedStruct("Empty", {});
+  const taxonNode = Schema.TaggedStruct("Taxon", {});
+  const differenceNode = Schema.TaggedStruct("Difference", {});
+  const unionNode = Schema.TaggedStruct("Union", {});
+
+  const fixtures = [
+    {
+      matches: Schema.is(
+        Schema.Struct({
+          nodes: Schema.Tuple([differenceNode, taxonNode, emptyNode]),
+          left: Schema.Literal(0),
+          right: Schema.Literal(2),
+        }),
+      ),
+      criteria: { ...baseCriteria, multipleLeft0: stringMatcher },
+      label: "equal",
+      probabilities: relationProbabilities({ equal: 1 }, { multipleLeft0: 0 }),
+    },
+    {
+      matches: Schema.is(
+        Schema.Struct({
+          nodes: Schema.Tuple([emptyNode, taxonNode]),
+          left: Schema.Literal(0),
+          right: Schema.Literal(1),
+        }),
+      ),
+      criteria: { ...baseCriteria, multipleRight0: stringMatcher },
+      label: "equal",
+      probabilities: relationProbabilities({ equal: 1 }, { multipleRight0: 0 }),
+    },
+    {
+      matches: Schema.is(
+        Schema.Struct({
+          nodes: Schema.Tuple([taxonNode, emptyNode]),
+          left: Schema.Literal(0),
+          right: Schema.Literal(1),
+        }),
+      ),
+      criteria: { ...baseCriteria, multipleLeft0: stringMatcher },
+      label: "equal",
+      probabilities: relationProbabilities({ equal: 1 }, { multipleLeft0: 0 }),
+    },
+    {
+      matches: Schema.is(
+        Schema.Struct({
+          nodes: Schema.Tuple([emptyNode, differenceNode, taxonNode]),
+          left: Schema.Literal(0),
+          right: Schema.Literal(1),
+        }),
+      ),
+      criteria: { ...baseCriteria, multipleRight0: stringMatcher },
+      label: "properSubset",
+      probabilities: relationProbabilities({ properSubset: 1 }, { multipleRight0: 0 }),
+    },
+    {
+      matches: Schema.is(
+        Schema.Struct({
+          nodes: Schema.Tuple([unionNode, emptyNode]),
+          left: Schema.Literal(0),
+          right: Schema.Literal(0),
+        }),
+      ),
+      criteria: baseCriteria,
+      label: "equal",
+      probabilities: relationProbabilities({ equal: 1 }, {}),
+    },
+    {
+      matches: Schema.is(
+        Schema.Struct({
+          nodes: Schema.Tuple([differenceNode, taxonNode]),
+          left: Schema.Literal(0),
+          right: Schema.Literal(0),
+        }),
+      ),
+      criteria: { ...baseCriteria, multipleLeft0: stringMatcher, multipleRight0: stringMatcher },
+      label: "equal",
+      probabilities: relationProbabilities({ equal: 1 }),
+    },
+  ];
 
   const layer = Layer.effect(
     DecisionModel.DecisionModel,
@@ -835,17 +1035,14 @@ it.effect("does not invent emptiness or inhabitation from nonliteral syntax", ()
       decide: ({ state, decisions }) => {
         seen.push(state);
         const question = relationQuestion(decisions);
-        expect(Record.keys(decisions)).toEqual(["relation"]);
-
-        if (seen.length === 5) expect(Record.keys(question.criteria)).toEqual(baseRelationLabels);
+        const fixture = Option.getOrThrow(Array.findFirst(fixtures, (row) => row.matches(state)));
+        expect(question.criteria).toStrictEqual(fixture.criteria);
 
         return Effect.succeed({
           answers: {
-            relation: Classify({
-              label: seen.length === 4 ? "properSubset" : "equal",
-              probabilities: Record.map(question.criteria, (_value, key) =>
-                key === (seen.length === 4 ? "properSubset" : "equal") ? 1 : 0,
-              ),
+            relation: ProviderAnswers.Classify({
+              label: fixture.label,
+              probabilities: fixture.probabilities,
             }),
           },
           usage: { inputTokens: undefined, outputTokens: undefined },
@@ -856,17 +1053,29 @@ it.effect("does not invent emptiness or inhabitation from nonliteral syntax", ()
 
   return Effect.gen(function* () {
     const subset = yield* TaxonSet.isSubsetOf(nonliteralEmpty, empty);
-    expect(subset).toEqual(relationCases.Yes.make({ relation: "subset" }));
+    expect(subset).toEqual(TaxonSetRelationJudgment.cases.Yes.make({ relation: "subset" }));
+
     const leftEquivalence = yield* TaxonSet.equivalent(empty, a);
-    expect(leftEquivalence).toEqual(relationCases.Yes.make({ relation: "equivalent" }));
+    expect(leftEquivalence).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "equivalent" }),
+    );
+
     const rightEquivalence = yield* TaxonSet.equivalent(a, empty);
-    expect(rightEquivalence).toEqual(relationCases.Yes.make({ relation: "equivalent" }));
+    expect(rightEquivalence).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "equivalent" }),
+    );
+
     const properSubset = yield* TaxonSet.isProperSubsetOf(empty, nonliteralEmpty);
-    expect(properSubset).toEqual(relationCases.Yes.make({ relation: "proper-subset" }));
+    expect(properSubset).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "proper-subset" }),
+    );
+
     const overlap = yield* TaxonSet.overlaps(zeroNames, zeroNames);
-    expect(overlap).toEqual(relationCases.Yes.make({ relation: "overlap" }));
+    expect(overlap).toEqual(TaxonSetRelationJudgment.cases.Yes.make({ relation: "overlap" }));
+
     const disjoint = yield* TaxonSet.disjoint(nonliteralEmpty, nonliteralEmpty);
-    expect(disjoint).toEqual(relationCases.No.make({ relation: "disjoint" }));
+    expect(disjoint).toEqual(TaxonSetRelationJudgment.cases.No.make({ relation: "disjoint" }));
+
     expect(seen).toHaveLength(6);
     expect(seen[4]).toEqual(
       TestJson.decodeSync(`{
@@ -934,7 +1143,7 @@ for (const [relation, operation, yesTag, , yesLabel, noLabel] of operations) {
         }).pipe(
           Effect.provide(
             relationLayer(
-              Classify({
+              ProviderAnswers.Classify({
                 label,
                 probabilities: relationProbabilities(probabilities),
               }),
@@ -942,7 +1151,7 @@ for (const [relation, operation, yesTag, , yesLabel, noLabel] of operations) {
           ),
         );
 
-        expect(comparison).toEqual(relationCases[expectedTag].make({ relation }));
+        expect(comparison).toEqual(TaxonSetRelationJudgment.cases[expectedTag].make({ relation }));
       }),
   );
   it.effect(`accepts ${relation} exact support and margin boundary`, () =>
@@ -955,7 +1164,7 @@ for (const [relation, operation, yesTag, , yesLabel, noLabel] of operations) {
       }).pipe(
         Effect.provide(
           relationLayer(
-            Classify({
+            ProviderAnswers.Classify({
               label: "multipleRight0",
               probabilities: relationProbabilities({ [yesLabel]: 0.4, multipleRight0: 0.6 }),
             }),
@@ -963,7 +1172,12 @@ for (const [relation, operation, yesTag, , yesLabel, noLabel] of operations) {
         ),
       );
 
-      const expected = relationCases.MultipleTaxaInSet.make({ relation, side: "right", taxon: b });
+      const expected = TaxonSetRelationJudgment.cases.MultipleTaxaInSet.make({
+        relation,
+        side: "right",
+        taxon: b,
+      });
+
       expect(result).toEqual(expected);
     }),
   );
@@ -972,22 +1186,61 @@ for (const [relation, operation, yesTag, , yesLabel, noLabel] of operations) {
 it.effect("builds per-execution name inventories for repeated and interleaved set requests", () => {
   const a = TaxonSet.of(TaxonName.make("A"));
   const b = TaxonSet.of(TaxonName.make("B"));
-  const seen: string[][] = [];
+  const seen: unknown[] = [];
+  const stringMatcher: unknown = expect.any(globalThis.String);
+  const leftNode0: unknown = expect.stringContaining("Left taxon node 0 ");
+  const rightNode0: unknown = expect.stringContaining("Right taxon node 0 ");
+  const leftNode1: unknown = expect.stringContaining("Left taxon node 1 ");
+  const leftNode2: unknown = expect.stringContaining("Left taxon node 2 ");
+
+  const baseCriteria = {
+    equal: stringMatcher,
+    properSubset: stringMatcher,
+    properSuperset: stringMatcher,
+    partialOverlap: stringMatcher,
+    disjoint: stringMatcher,
+    bothEmpty: stringMatcher,
+    leftEmpty: stringMatcher,
+    rightEmpty: stringMatcher,
+    undetermined: stringMatcher,
+  };
+
+  const sharedLeafCriteria = Schema.is(Schema.Struct({ multipleRight0: Schema.String }));
+  const unionCriteria = Schema.is(Schema.Struct({ multipleLeft1: Schema.String }));
 
   const layer = Layer.effect(
     DecisionModel.DecisionModel,
     DecisionModel.make({
       decide: ({ decisions }) => {
         const question = relationQuestion(decisions);
-        seen.push(Record.keys(question.criteria));
+        seen.push(question.criteria);
+
+        const isSharedLeaf = sharedLeafCriteria(question.criteria);
+
+        if (isSharedLeaf) {
+          expect(question.criteria).toStrictEqual({
+            ...baseCriteria,
+            multipleLeft0: leftNode0,
+            multipleRight0: rightNode0,
+          });
+        } else {
+          expect(unionCriteria(question.criteria)).toBe(true);
+          expect(question.criteria).toStrictEqual({
+            ...baseCriteria,
+            multipleLeft0: leftNode1,
+            multipleLeft1: leftNode2,
+          });
+        }
+
+        const probabilities = isSharedLeaf
+          ? relationProbabilities({ undetermined: 1 })
+          : { ...baseProbabilities, undetermined: 1, multipleLeft0: 0, multipleLeft1: 0 };
 
         return Effect.succeed({
           answers: {
-            relation: Classify({
+            relation: ProviderAnswers.Classify({
               label: "undetermined",
-              probabilities: Record.map(question.criteria, (_value, key) =>
-                key === "undetermined" ? 1 : 0,
-              ),
+              probabilities,
             }),
           },
           usage: { inputTokens: undefined, outputTokens: undefined },
@@ -1002,24 +1255,9 @@ it.effect("builds per-execution name inventories for repeated and interleaved se
   return Effect.gen(function* () {
     yield* Effect.all([first, second], { concurrency: 2 });
     yield* first;
-    expect(
-      Array.sort(
-        Iterable.map(seen, (keys) => keys.join(",")),
-        String.Order,
-      ),
-    ).toEqual(
-      Array.sort(
-        Iterable.map(
-          [
-            [...baseRelationLabels, "multipleLeft0", "multipleRight0"],
-            [...baseRelationLabels, "multipleLeft0", "multipleLeft1"],
-            [...baseRelationLabels, "multipleLeft0", "multipleRight0"],
-          ],
-          (keys) => keys.join(","),
-        ),
-        String.Order,
-      ),
-    );
+    expect(seen).toHaveLength(3);
+    expect(Array.filter(seen, sharedLeafCriteria)).toHaveLength(2);
+    expect(Array.filter(seen, unionCriteria)).toHaveLength(1);
   }).pipe(Effect.provide(layer));
 });
 
@@ -1058,10 +1296,12 @@ it.effect.each(operations)(
 it.effect.each(operations)(
   "preserves attempted provider failure for %s",
   ([_relation, operation]) => {
+    const reason = new AiError.UnknownError({ description: "fixture unavailable" });
+
     const failure = AiError.make({
       module: "TestProvider",
       method: "decide",
-      reason: new AiError.UnknownError({ description: "fixture unavailable" }),
+      reason,
     });
 
     let calls = 0;
@@ -1171,11 +1411,11 @@ it.effect("maps a single overlap observation to disjoint without another classif
     DecisionModel.make({
       decide: ({ decisions }) => {
         calls++;
-        expect(Record.keys(decisions)).toEqual(["relation"]);
+        relationQuestion(decisions);
 
         return Effect.succeed({
           answers: {
-            relation: Classify({
+            relation: ProviderAnswers.Classify({
               label: "partialOverlap",
               probabilities: relationProbabilities({ partialOverlap: 1 }),
             }),
@@ -1188,7 +1428,7 @@ it.effect("maps a single overlap observation to disjoint without another classif
 
   return Effect.gen(function* () {
     const disjoint = yield* TaxonSet.disjoint(set, set);
-    expect(disjoint).toEqual(relationCases.No.make({ relation: "disjoint" }));
+    expect(disjoint).toEqual(TaxonSetRelationJudgment.cases.No.make({ relation: "disjoint" }));
     expect(calls).toBe(1);
   }).pipe(Effect.provide(layer));
 });
@@ -1202,14 +1442,20 @@ it.effect("asks overlap directly with one complete-expression classification", (
     DecisionModel.make({
       decide: ({ decisions }) => {
         calls++;
-        expect(Record.keys(decisions)).toEqual(["relation"]);
         const question = relationQuestion(decisions);
-        expect(Predicate.isString(question.criteria.partialOverlap)).toBe(true);
-        expect(Predicate.isString(question.criteria.disjoint)).toBe(true);
+
+        const ExpectedCriteria = Schema.Struct({
+          partialOverlap: Schema.String,
+          disjoint: Schema.String,
+        });
+
+        const matchesExpectedCriteria = Schema.is(ExpectedCriteria);
+
+        expect(question.criteria).toSatisfy(matchesExpectedCriteria);
 
         return Effect.succeed({
           answers: {
-            relation: Classify({
+            relation: ProviderAnswers.Classify({
               label: "disjoint",
               probabilities: relationProbabilities({ disjoint: 1 }),
             }),
@@ -1222,7 +1468,7 @@ it.effect("asks overlap directly with one complete-expression classification", (
 
   return Effect.gen(function* () {
     const overlap = yield* TaxonSet.overlaps(set, set);
-    expect(overlap).toEqual(relationCases.No.make({ relation: "overlap" }));
+    expect(overlap).toEqual(TaxonSetRelationJudgment.cases.No.make({ relation: "overlap" }));
     expect(calls).toBe(1);
   }).pipe(Effect.provide(layer));
 });
@@ -1236,13 +1482,19 @@ it.effect("asks organism-set equivalence directly even for the same expression",
     DecisionModel.make({
       decide: ({ decisions }) => {
         calls++;
-        expect(Record.keys(decisions)).toEqual(["relation"]);
         const question = relationQuestion(decisions);
-        expect(Predicate.isString(question.criteria.equal)).toBe(true);
+
+        const ExpectedCriteria = Schema.Struct({
+          equal: Schema.String,
+        });
+
+        const matchesExpectedCriteria = Schema.is(ExpectedCriteria);
+
+        expect(question.criteria).toSatisfy(matchesExpectedCriteria);
 
         return Effect.succeed({
           answers: {
-            relation: Classify({
+            relation: ProviderAnswers.Classify({
               label: "equal",
               probabilities: relationProbabilities({ equal: 1 }),
             }),
@@ -1255,7 +1507,9 @@ it.effect("asks organism-set equivalence directly even for the same expression",
 
   return Effect.gen(function* () {
     const equivalence = yield* TaxonSet.equivalent(set, set);
-    expect(equivalence).toEqual(relationCases.Yes.make({ relation: "equivalent" }));
+    expect(equivalence).toEqual(
+      TaxonSetRelationJudgment.cases.Yes.make({ relation: "equivalent" }),
+    );
     expect(calls).toBe(1);
   }).pipe(Effect.provide(layer));
 });
@@ -1268,14 +1522,20 @@ it.effect("asks proper subset directly, including unequal organism sets", () => 
     DecisionModel.make({
       decide: ({ decisions }) => {
         calls++;
-        expect(Record.keys(decisions)).toEqual(["relation"]);
         const question = relationQuestion(decisions);
-        expect(Predicate.isString(question.criteria.properSubset)).toBe(true);
-        expect(Predicate.isString(question.criteria.leftEmpty)).toBe(true);
+
+        const ExpectedCriteria = Schema.Struct({
+          properSubset: Schema.String,
+          leftEmpty: Schema.String,
+        });
+
+        const matchesExpectedCriteria = Schema.is(ExpectedCriteria);
+
+        expect(question.criteria).toSatisfy(matchesExpectedCriteria);
 
         return Effect.succeed({
           answers: {
-            relation: Classify({
+            relation: ProviderAnswers.Classify({
               label: "equal",
               probabilities: relationProbabilities({ equal: 1 }, { multipleRight0: 0 }),
             }),
@@ -1292,7 +1552,9 @@ it.effect("asks proper subset directly, including unequal organism sets", () => 
       TaxonSet.of(TaxonName.make("A")),
     );
 
-    expect(properSubset).toEqual(relationCases.No.make({ relation: "proper-subset" }));
+    expect(properSubset).toEqual(
+      TaxonSetRelationJudgment.cases.No.make({ relation: "proper-subset" }),
+    );
     expect(calls).toBe(1);
   }).pipe(Effect.provide(layer));
 });
@@ -1321,23 +1583,34 @@ it.effect(
             "right": 3
           }`),
           );
-          expect(Record.keys(decisions)).toEqual(["relation"]);
+
           const question = relationQuestion(decisions);
-          expect(Predicate.isString(question.criteria.equal)).toBe(true);
-          expect(Predicate.isString(question.criteria.properSubset)).toBe(true);
-          expect(Predicate.isString(question.criteria.disjoint)).toBe(true);
-          expect(Predicate.isString(question.criteria.undetermined)).toBe(true);
-          expect(question.criteria.multipleLeft0).toContain("Left taxon node 1 ");
-          expect(question.criteria.multipleLeft1).toContain("Left taxon node 2 ");
-          expect(question.criteria.multipleRight0).toContain("Right taxon node 3 ");
+
+          const ExpectedCriteria = Schema.Struct({
+            equal: Schema.String,
+            properSubset: Schema.String,
+            disjoint: Schema.String,
+            undetermined: Schema.String,
+            multipleLeft0: Schema.String.check(Schema.isPattern(/Left taxon node 1 /u)),
+            multipleLeft1: Schema.String.check(Schema.isPattern(/Left taxon node 2 /u)),
+            multipleRight0: Schema.String.check(Schema.isPattern(/Right taxon node 3 /u)),
+          });
+
+          const matchesExpectedCriteria = Schema.is(ExpectedCriteria);
+
+          expect(question.criteria).toSatisfy(matchesExpectedCriteria);
 
           return Effect.succeed({
             answers: {
-              relation: Classify({
+              relation: ProviderAnswers.Classify({
                 label: "properSubset",
-                probabilities: Record.map(question.criteria, (_value, key) =>
-                  key === "properSubset" ? 1 : 0,
-                ),
+                probabilities: {
+                  ...baseProbabilities,
+                  properSubset: 1,
+                  multipleLeft0: 0,
+                  multipleLeft1: 0,
+                  multipleRight0: 0,
+                },
               }),
             },
             usage: { inputTokens: undefined, outputTokens: undefined },
@@ -1348,7 +1621,7 @@ it.effect(
 
     return Effect.gen(function* () {
       const subset = yield* TaxonSet.isSubsetOf(left, right);
-      expect(subset).toEqual(relationCases.Yes.make({ relation: "subset" }));
+      expect(subset).toEqual(TaxonSetRelationJudgment.cases.Yes.make({ relation: "subset" }));
       expect(calls).toBe(1);
     }).pipe(Effect.provide(layer));
   },

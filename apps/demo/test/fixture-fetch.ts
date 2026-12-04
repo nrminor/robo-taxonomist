@@ -8,7 +8,9 @@ type Fetch = typeof FetchHttpClient.Fetch.Service;
 const fetchAborted = (signal: AbortSignal | null | undefined) =>
   Effect.callback<void>((resume) => {
     if (signal == null) {
-      resume(Effect.die(new Error("Expected a request with an abort signal")));
+      const error = new Error("Expected a request with an abort signal");
+
+      resume(Effect.die(error));
 
       return;
     }
@@ -97,15 +99,21 @@ export const initialBroadReplyThenFetch = (
     if (initialRequested) return interactiveFetch(input, init);
     initialRequested = true;
 
-    const request = new Request(
-      new URL(
-        typeof input === "string" ? input : input instanceof URL ? input.href : input.url,
-        "http://localhost",
-      ),
-      init,
-    );
+    let inputUrl: string;
 
-    expect(new URL(request.url).pathname).toBe("/api/classify");
+    if (typeof input === "string") {
+      inputUrl = input;
+    } else if (input instanceof URL) {
+      inputUrl = input.href;
+    } else {
+      inputUrl = input.url;
+    }
+
+    const url = new URL(inputUrl, "http://localhost");
+    const request = new Request(url, init);
+    const requestUrl = new URL(request.url);
+
+    expect(requestUrl.pathname).toBe("/api/classify");
     expect(request.method).toBe("POST");
     expect(Schema.decodeUnknownSync(ClassifyRequest)(await request.json())).toEqual({
       panelId: "broad",

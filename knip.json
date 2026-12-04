@@ -2,7 +2,8 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "workspaces": {
     ".": {
-      "entry": ["traits.ts", "tools/clef/cli.ts"],
+      "ignore": [".agents/repos/**"],
+      "entry": ["traits.ts", "tools/traits/cli.ts"],
       "project": ["src/**/*.ts", "test/**/*.ts", "!test/fixtures/**"]
     },
     "apps/cli": {

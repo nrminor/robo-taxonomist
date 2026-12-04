@@ -28,7 +28,11 @@ const renderDemo = async () => {
 
   const fetch = initialBroadReplyThenFetch(
     Schema.encodeSync(Schema.toCodecJson(PanelResponse))(response),
-    () => Promise.reject(new Error("Unexpected interactive classification request")),
+    () => {
+      const error = new Error("Unexpected interactive classification request");
+
+      return Promise.reject(error);
+    },
   );
 
   const layer = FetchHttpClient.layer.pipe(
@@ -52,7 +56,11 @@ afterEach(async () => {
 it.each([
   { system: "light", action: "Switch to dark mode", background: "rgb(255, 255, 255)" },
   { system: "dark", action: "Switch to light mode", background: "rgb(23, 27, 32)" },
-] satisfies ReadonlyArray<{ system: "light" | "dark"; action: string; background: string }>)(
+] satisfies ReadonlyArray<{
+  system: "light" | "dark";
+  action: string;
+  background: string;
+}>)(
   "follows the browser's $system preference without saving an explicit choice",
   async ({ system, action, background }) => {
     await systemTheme(system);
@@ -109,7 +117,7 @@ it("removes the system-theme subscription when the demo unmounts", async () => {
   const view = await renderDemo();
   await view.unmount();
   await systemTheme("dark");
-  expect(document.documentElement.dataset.theme).toBe("light");
+  expect(document.documentElement.getAttribute("data-theme")).toBe("light");
 });
 
 it.each([
@@ -145,7 +153,9 @@ it.each([
     await expect.poll(() => frame.contentDocument?.body.textContent).toContain("Document theme");
 
     if (stored === "light" || stored === "dark") {
-      await expect.poll(() => frame.contentDocument?.documentElement.dataset.theme).toBe(stored);
+      await expect
+        .poll(() => frame.contentDocument?.documentElement.getAttribute("data-theme"))
+        .toBe(stored);
     }
 
     await expect

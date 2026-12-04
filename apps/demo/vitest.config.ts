@@ -20,7 +20,13 @@ export default defineConfig({
         },
       },
       {
-        optimizeDeps: { include: ["react/jsx-dev-runtime", "effect/reactivity/AsyncResult"] },
+        optimizeDeps: {
+          include: [
+            "react/jsx-dev-runtime",
+            "effect/reactivity/AsyncResult",
+            "effect/MutableHashMap",
+          ],
+        },
         test: {
           name: "browser",
           include: ["test/**/*.test.tsx"],

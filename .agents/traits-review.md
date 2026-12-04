@@ -1,0 +1,178 @@
+# Traits review decisions
+
+This is the maintainer-approved finding ledger for [PR #31](https://github.com/nrminor/robo-taxonomist/pull/31), not a second policy store or a suppression file. Trait definitions remain in `traits/`. The reviewer does not read this ledger; reported findings still fail the CLI and CI check.
+
+Before revisiting a finding, look for an accepted entry with the same trait and source scope. Under the README's existing invalidation rule, compare the current source and trait with the recorded revision. Reuse an acceptance only when the relevant expressions, execution boundaries, and requirement remain unchanged; record the comparison when carrying it forward. A line-number shift alone does not invalidate an acceptance. A relevant change requires reassessment; newly reported scopes are not covered by an earlier full-file inspection alone.
+
+Continue fixing other findings while decisions are pending. A model verdict, an agent's assessment, and approval of this ledger are not maintainer approval of an individual finding. Do not add inline ignores, change enforcement, or mark pending entries accepted without explicit approval. Operational failures cannot be accepted as false positives.
+
+The [README review gate](../README.md#repository-checks) remains authoritative for merging, including its authorized-bypass requirement. This ledger does not authorize a merge.
+
+## Accepted findings
+
+### Construction-binding findings at `d2980fc8`
+
+Trait: `bind-construction-and-yields-before-calls`. Source and trait revision: `d2980fc8`. Report revision: `5fe8bff2`.
+
+The maintainer approved these **35 reported ranges**, replying “Yep, that works for me. Please proceed”. The [approval record](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7392997979) refers to the [enumerated evidence](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7392362290).
+
+The source inspection found no prohibited `new` or `yield` in invocation arguments in these ranges. Candidates were already bound, used as receivers rather than arguments, or executed inside deferred function bodies. Nested calls within those bodies were checked separately, including relevant immediate-invocation boundaries. This is a scoped false-positive decision, not an exemption for tests, generators, or these files as a whole.
+
+All ranges below refer to `d2980fc8`, not current line numbers. They preserve the approved historical scope; later source changes must be assessed before reuse.
+
+| File | Accepted ranges |
+| --- | --- |
+| `apps/cli/src/inputs.ts` | 1–252 |
+| `apps/cli/test/classification.test.ts` | 1–371; 372–742 |
+| `apps/cli/test/cli.test.ts` | 1–283 |
+| `apps/cli/test/comparisons.test.ts` | 1–463 |
+| `apps/cli/test/http-runtime.test.ts` | 1–244 |
+| `apps/cli/test/http.test.ts` | 1–278; 835–1113 |
+| `apps/cli/test/membership.test.ts` | 1–256 |
+| `apps/cli/test/ncbi-lookup.test.ts` | 1–334 |
+| `apps/demo/src/server/clef-model.ts` | 1–336 |
+| `apps/demo/test/contract.test.ts` | 1–346 |
+| `apps/demo/test/credentials.test.ts` | 1–171 |
+| `apps/demo/test/fixture-fetch.ts` | 1–127 |
+| `apps/demo/test/live-classify.test.ts` | 1–392 |
+| `apps/demo/test/panel-results.test.ts` | 1–298 |
+| `apps/demo/test/route.test.ts` | 1–362; 363–724 |
+| `src/TaxonLookupLayers/NcbiDump.ts` | 1–366 |
+| `test/classify-records.test.ts` | 689–918 |
+| `test/collection-membership.test.ts` | 1–299; 898–1197; 1198–1496; 1497–1796; 1797–2095; 2096–2395 |
+| `test/rank-comparison.test.ts` | 250–498; 499–747; 748–997 |
+| `test/taxon-judgments.test.ts` | 316–630; 631–945; 946–1260 |
+| `test/taxon-set.test.ts` | 361–720; 721–1080; 1081–1441 |
+
+At `16847a3a`, an [agent reconciliation](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7393259343) carried 29 of the then-reported construction findings under this approval after comparing relevant syntax and execution boundaries. That was not approval of additional scopes. Neither 35 nor 29 is a current repository-wide resolved count.
+
+### Full-report reconciliation at `414e418b`
+
+The full report contains **56 findings: 25 carried acceptances and 31 unresolved entries**. All 25 carried entries concern `bind-construction-and-yields-before-calls`; the unresolved entries are the five pending construction decisions below and 26 findings under other traits. The additional panel outcome proposal below is one of those 26, not a 57th finding.
+
+This is an agent comparison under the existing approval, not a new maintainer decision. Trait definitions are unchanged from `16847a3a`. Among the carried files, subsequent edits only added a blank line in classification and removed imports and a bound expected-value encoding in membership's reported scope. The membership replacement is a string literal: it introduces no invocation, construction, yield, or execution boundary. Other carried files are unchanged from that reconciliation. The source comparison against `d2980fc8` confirms the membership scope introduces no new construction behavior. No approval is inferred for other ranges in those files.
+
+| File | Carried ranges in the current report |
+| --- | --- |
+| `apps/cli/src/inputs.ts` | 1–252 |
+| `apps/cli/test/classification.test.ts` | 1–371; 372–743 |
+| `apps/cli/test/http-runtime.test.ts` | 1–245 |
+| `apps/cli/test/http.test.ts` | 1–278; 835–1113 |
+| `apps/cli/test/membership.test.ts` | 1–249 |
+| `apps/cli/test/ncbi-lookup.test.ts` | 1–334 |
+| `apps/demo/src/server/clef-model.ts` | 1–336 |
+| `apps/demo/test/credentials.test.ts` | 1–171 |
+| `apps/demo/test/fixture-fetch.ts` | 1–127 |
+| `apps/demo/test/live-classify.test.ts` | 1–392 |
+| `apps/demo/test/route.test.ts` | 1–362; 363–725 |
+| `src/TaxonLookupLayers/NcbiDump.ts` | 1–366 |
+| `test/classify-records.test.ts` | 689–918 |
+| `test/collection-membership.test.ts` | 898–1197; 1497–1796; 2096–2395 |
+| `test/taxon-judgments.test.ts` | 316–630; 631–945; 946–1260 |
+| `test/taxon-set.test.ts` | 361–720; 721–1080; 1081–1441 |
+
+The five pending construction scopes still appear in this report. Their files are unchanged since the respective assessments below. Previously accepted scopes absent from the latest report do not contribute to the carried count.
+
+### Focused set-test review at `f5f3dbc1`
+
+The later review of `test/taxon-set.test.ts` reports six findings: three construction findings at 373–745, 746–1118, and 1119–1491; two inconclusive spacing entries at 373–745 and 746–1118; and the owning-guard finding at 1–372 recorded below. This focused report does not establish a new repository-wide unresolved count.
+
+The construction entries carry the existing approval after source comparison: their original text is covered by the historical accepted ranges, and the added fixed criteria matchers and probability literals introduce no `new` or `yield`. Full-file reassessment found yields in generator bodies, not call arguments, and constructors bound or thrown rather than passed as arguments. This does not extend acceptance to either spacing entry or the guard finding. The spacing entries remain unresolved; source review identified possible boundaries between independent yield-and-assert pairs at 878–904 and 948–966.
+
+## Final full review at `929566c8`
+
+The full PR review assessed **36 files and reported 54 findings in 24 files: 20 carried acceptances and 34 newly approved scoped resolutions, with zero unresolved findings**. The newly approved set comprises nine construction findings and 25 other findings. Source and trait definitions are pinned to `929566c8`; this section does not approve future changes or general exceptions. The raw model report still fails the CLI and CI check.
+
+The maintainer explicitly selected **“Approve P01–P34 (Recommended)”** in response to the revision-scoped adjudication question on December 4, 2026. The [approval record](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7421097596) identifies the [immutable request packet](https://github.com/nrminor/robo-taxonomist/blob/43c8351acec0/.agents/traits-review.md#pending-adjudication-packet). This approval resolves the individual findings below; it is not a trait amendment or blanket exemption.
+
+Full offline verification passed on `b2014f13`: 971 tests, 26 lint-rule test files, formatting, lint, types, Knip, consumer checks, and builds. The only source change in `929566c8` is one blank line; formatting passed again, and the full live report was rerun at that revision. Source review and syntax inspection support these proposals; they do not make the failing model check pass.
+
+### Carried construction acceptances
+
+These 20 entries retain the original approval after comparison with the recorded reconciliations. Line shifts and previously revalidated constructor qualification do not invalidate an acceptance. The fixed-fixture replacements introduce no new `new` or `yield` evaluation in invocation arguments or immediate-execution boundaries; removed construction/encoding expressions do not create a new prohibited expression. Added bound yields and previously unapproved scopes are instead listed as pending below.
+
+| File | Current carried range |
+| --- | --- |
+| `apps/cli/src/inputs.ts` | 1–252 |
+| `apps/cli/test/http-runtime.test.ts` | 1–245 |
+| `apps/cli/test/membership.test.ts` | 1–249 |
+| `apps/cli/test/ncbi-lookup.test.ts` | 1–334 |
+| `apps/demo/src/server/clef-model.ts` | 1–336 |
+| `apps/demo/test/contract.test.ts` | 1–346 |
+| `apps/demo/test/credentials.test.ts` | 1–171 |
+| `apps/demo/test/fixture-fetch.ts` | 1–127 |
+| `apps/demo/test/route.test.ts` | 1–363 |
+| `apps/demo/test/route.test.ts` | 364–726 |
+| `src/TaxonLookupLayers/NcbiDump.ts` | 1–366 |
+| `test/classify-records.test.ts` | 689–918 |
+| `test/collection-membership.test.ts` | 898–1197 |
+| `test/collection-membership.test.ts` | 1497–1796 |
+| `test/collection-membership.test.ts` | 2096–2395 |
+| `test/taxon-judgments.test.ts` | 338–675 |
+| `test/taxon-judgments.test.ts` | 1013–1350 |
+| `test/taxon-set.test.ts` | 408–814 |
+| `test/taxon-set.test.ts` | 815–1221 |
+| `test/taxon-set.test.ts` | 1222–1629 |
+
+### Accepted adjudication packet
+
+Whole-file syntax review of the construction requests found no `new` or `yield` evaluated in invocation arguments; callback/generator bodies and chunk-crossing expressions were inspected separately. For the other traits, the table records why the observed code satisfies the specific rule. Every row P01–P34 is accepted only under the explicit approval above. The raw verdict column preserves the model result, not the adjudication outcome.
+
+| ID | Trait | Reported scope | Raw verdict | Source assessment |
+| --- | --- | --- | --- | --- |
+| P01 | `bind-construction-and-yields-before-calls` | `apps/cli/test/classification.test.ts:1–372` | violation | New JSON fixture decoding is bound with `const expectedPanel = yield* TestJson.decode(...)` before use. The changed range needs fresh approval; no yield executes in invocation arguments. |
+| P02 | `keep-wire-expectations-independent` | `apps/cli/test/classification.test.ts:1–372` | inconclusive | Empty and unranked output expectations use independently parsed JSON, with literal tags, absent support, framing, and request counts checked. The test crossing the chunk boundary was reviewed in full; the later Empty-panel oracle was also made independent. |
+| P03 | `bind-construction-and-yields-before-calls` | `apps/cli/test/cli.test.ts:1–274` | violation | Previously requested at `296f39b0`: the added yielded expectation is bound before consumption. The current file is unchanged since that assessment. |
+| P04 | `bind-construction-and-yields-before-calls` | `apps/cli/test/comparisons.test.ts:458–915` | violation | Previously requested at `296f39b0`: no `new` expressions; yields execute in generator bodies outside invocation arguments. The current file is unchanged since that assessment. |
+| P05 | `bind-construction-and-yields-before-calls` | `apps/cli/test/http-runtime.test.ts:246–490` | violation | Previously requested at `16847a3a`: generator-body yields and a constructor used as a receiver, not an argument. Deferred bodies were inspected separately. |
+| P06 | `bind-construction-and-yields-before-calls` | `apps/cli/test/http.test.ts:1–282` | violation | This range extends beyond the original 1–278 approval. Full syntax review found bound values and deferred generator-body yields, not argument-evaluated construction or yields. |
+| P07 | `bind-construction-and-yields-before-calls` | `apps/cli/test/http.test.ts:283–565` | violation | Newly reported scope. Document values such as `oak` are bound before use; yields are in generator bodies, not invocation arguments. |
+| P08 | `bind-construction-and-yields-before-calls` | `apps/cli/test/http.test.ts:848–1130` | violation | New `response.json` and independent JSON-decoding yields bind `json` and `expectedJson` before comparison. The changed expressions require fresh approval. |
+| P09 | `keep-wire-expectations-independent` | `apps/cli/test/http.test.ts:848–1130` | violation | The identifier-only clarification makes one `decoded-and-response` request. Its raw JSON is compared with a handwritten complete expectation and explicitly lacks metadata and curator. The additional constructor comparison checks the decoded domain result, not the wire oracle. |
+| P10 | `make-tracked-files-earn-their-place` | `apps/cli/test/membership.test.ts:1–249` | inconclusive | Owns membership command, stdin/file, provider, and output contracts not duplicated by CLI command-discovery tests; consumed by the CLI test configuration. |
+| P11 | `separate-fixed-shapes-from-runtime-collections` | `apps/demo/src/components/demo.tsx:1–267` | violation | `Struct.omit` and `Struct.assign` update the fixed request schema. Panel identifiers are field values, not runtime field names or dictionary keys. |
+| P12 | `space-control-flow-by-phase` | `apps/demo/src/components/demo.tsx:1–267` | violation | Setup, commit effect, and rendering have visible boundaries. The small InitialReader read/effect pair is one operation; padding it would not expose an independent phase. |
+| P13 | `space-control-flow-by-phase` | `apps/demo/src/server/clef-model.ts:1–336` | violation | Validation, encoding, transport/status checks, decoding, and return are already separated. Adjacent wire/received statements belong to the same decoding operation. |
+| P14 | `make-tracked-files-earn-their-place` | `apps/demo/test/browser-setup.ts:1–10` | inconclusive | Explicitly consumed by `apps/demo/vitest.config.ts`; shares global CSS loading and React/storage/theme cleanup across browser tests. It is authored setup, not generated or personal state. |
+| P15 | `keep-wire-expectations-independent` | `apps/demo/test/contract.test.ts:1–346` | violation | The confidence fixture uses independently parsed Undetermined JSON. Encoded failures have literal tag/field checks. Malformed retry delays are authored independently; Infinity deliberately remains a JavaScript value so the rejection case is preserved. |
+| P16 | `space-control-flow-by-phase` | `apps/demo/test/contract.test.ts:1–346` | inconclusive | Independent decode and encode checks are now separated. Within each check, the decode/read and assertions form one operation; no further independent phase requiring separation was identified. |
+| P17 | `space-control-flow-by-phase` | `apps/demo/test/live-classify.test.ts:394–787` | inconclusive | Cache, focused-request, and cached-broad scenarios now have explicit boundaries. Each response read remains together with its associated status/count assertions. |
+| P18 | `represent-outcomes-as-algebraic-values` | `apps/demo/test/panel-results.test.ts:299–597` | violation | Lookups unwrap expected test fixtures; throws fail assertions. Provider failure simulations use `Effect.fail`. Deferred void completion coordinates execution rather than representing a success/failure sentinel. |
+| P19 | `make-tracked-files-earn-their-place` | `apps/demo/test/request-failure.test.tsx:1–359` | inconclusive | Included by the browser test project; covers failure guidance, retry policy, request payloads, and secret-safe errors rather than merely duplicating retained-display tests. |
+| P20 | `space-control-flow-by-phase` | `apps/demo/test/request-failure.test.tsx:1–359` | inconclusive | Panel selection, observed failure, retry, and request inspection form an intentionally interleaved interaction/verification sequence. No additional independent phase was identified that warrants another gap. |
+| P21 | `make-tracked-files-earn-their-place` | `apps/demo/test/route.test.ts:1–363` | inconclusive | Included by the demo node test project; owns HTTP status, redaction, refresh/cache, malformed-input, cancellation, and POST contracts. Documented setup and configured dependencies were inspected; no fresh-checkout execution is claimed by this assessment. |
+| P22 | `bind-construction-and-yields-before-calls` | `test/collection-membership.test.ts:300–598` | violation | Previously requested at `16847a3a`: generator-body yields, including the expression crossing the chunk boundary, do not execute as invocation arguments. |
+| P23 | `space-control-flow-by-phase` | `test/collection-membership.test.ts:1797–2095` | inconclusive | Deferred releases form one ordered concurrent-execution choreography. Joining the computation and asserting results are already separated; splitting each release would fragment that operation. |
+| P24 | `keep-effect-import-names` | `test/rank-comparison.test.ts:250–499` | inconclusive | Array and Record are unaliased Effect imports. The reported uses are Effect APIs, not unqualified native globals. |
+| P25 | `represent-outcomes-as-algebraic-values` | `test/rank-comparison.test.ts:250–499` | violation | Tests consume Effect outcomes and assert returned judgment variants. Fixture-presence assertions are not an application expected-error protocol. |
+| P26 | `bind-construction-and-yields-before-calls` | `test/taxon-judgments.test.ts:1–337` | violation | The earlier pending 1–315 scope now has a different report boundary. Whole-file syntax review found generator-body yields outside invocation arguments; the scope remains a fresh approval request. |
+| P27 | `space-control-flow-by-phase` | `test/taxon-judgments.test.ts:1–337` | inconclusive | Setup, request inspection, and returned-judgment checks are separated. Adjacent assertions inspect one request or result; the test crossing the range boundary was reviewed in full. |
+| P28 | `separate-fixed-shapes-from-runtime-collections` | `test/taxon-judgments.test.ts:338–675` | violation | Probability fixtures and finite judgment labels are fixed shapes; `Struct.assign` merges known overrides. The following test's fixed schema setup was inspected across the boundary. No runtime Record operations remain in this file. |
+| P29 | `space-control-flow-by-phase` | `test/taxon-judgments.test.ts:338–675` | inconclusive | Target-node and zero-name tests separate graph setup, request verification, response, and result checks. The following test's schema and fixture bindings are also separated. |
+| P30 | `separate-fixed-shapes-from-runtime-collections` | `test/taxon-judgments.test.ts:1013–1350` | violation | `scalarLayer` accepts only identity, containment, or record0; its computed field is a finite provider fixture, not an internal dictionary lookup. Other overrides use fixed fields. No runtime Record operations remain in this file. |
+| P31 | `space-control-flow-by-phase` | `test/taxon-judgments.test.ts:1013–1350` | inconclusive | Await/interrupt/exit assertions form one interruption sequence; exit/cause inspection is likewise cohesive. Classification guards, reads, and their assertions consume one request. |
+| P32 | `test-observable-behavior` | `test/taxon-judgments.test.ts:1013–1350` | violation | Tests assert actual missing-answer errors, interruption and call counts, defect causes, transmitted state/instructions/criteria, and returned membership/identity/containment judgments. The field loop uses a fixed nonempty list and is not the sole behavioral assertion. |
+| P33 | `separate-top-level-definitions` | `test/taxon-set.test.ts:1–407` | violation | ProviderAnswers, relationQuestion, operations, probability fixtures, relationProbabilities, and relationLayer have definition boundaries. Related constants form compact units as permitted by the trait. |
+| P34 | `space-control-flow-by-phase` | `test/taxon-set.test.ts:1222–1629` | violation | The identified gap between encoded-state verification and reading the question was added in `929566c8`. Other reviewed interruption/cause sequences are cohesive operations; no remaining missing phase boundary was identified. |
+
+Acceptance of these exact rows resolves the current full report's outstanding review decisions. It does not suppress findings, alter a trait, authorize a protected-check bypass, mark the PR ready, merge, select a version, or publish a release. Earlier requests below remain as provenance; current approvals supersede overlapping requests only at the approved source revision, not retroactively. Absence from this latest report is not an implicit acceptance.
+
+## Earlier pending requests
+
+These historical requests record their status when raised, not the current unresolved count. The accepted packet above resolves the overlapping current construction and panel-outcome scopes at `929566c8`. The earlier owning-guard finding is absent from that report and has no retroactive acceptance. Findings absent from this ledger are not implicitly accepted.
+
+| Source revision | Trait | File and reported range | Evidence and status |
+| --- | --- | --- | --- |
+| `296f39b0` | `bind-construction-and-yields-before-calls` | `apps/cli/test/cli.test.ts:1–274` | [Source assessment](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7395011396): the added yielded expectation is bound before consumption. Fresh approval requested; the earlier acceptance is not used as proof for the added expression. |
+| `296f39b0` | `bind-construction-and-yields-before-calls` | `apps/cli/test/comparisons.test.ts:458–915` | [Source assessment](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7395011396): no `new` expressions; yields occur in generator bodies outside call arguments. This newly reported scope is not covered by the earlier acceptance. |
+| `16847a3a` | `bind-construction-and-yields-before-calls` | `apps/cli/test/http-runtime.test.ts:246–490` | [Source assessment](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7393259343): generator-body yields and a constructor used as a receiver. Approval requested but not recorded. |
+| `16847a3a` | `bind-construction-and-yields-before-calls` | `test/collection-membership.test.ts:300–598` | [Source assessment](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7393259343): generator-body yields, including the expression crossing the reported range boundary. Approval requested but not recorded. |
+| `16847a3a` | `bind-construction-and-yields-before-calls` | `test/taxon-judgments.test.ts:1–315` | [Source assessment](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7393259343): generator-body yields, no `new`. Approval requested but not recorded. |
+| `414e418b` | `represent-outcomes-as-algebraic-values` | `apps/demo/test/panel-results.test.ts:299–597` | Agent assessment: lookup unwraps at 299–309 and 324–333 assert fixture presence; failure inspections at 495–496 and 535–536 are assertions. Simulated provider failures at 487 and 530 retain `Effect.fail`. Deferred completion uses a void value, not a sentinel protocol. Proposed false positive; no maintainer approval recorded. |
+| `f5f3dbc1` | `prefer-owning-variant-guards` | `test/taxon-set.test.ts:1–372` | Agent assessment after approved replacements: TaxonSet checks use owning schema guards; `Decision.Classify` uses the permitted `Predicate.isTagged` fallback because no owning guard is supplied. Generic throws fail test assertions, as expressly permitted. No remaining violation identified. Approval of the source changes is not acceptance of this reported finding; maintainer adjudication remains pending. |
+
+## Maintaining this ledger
+
+For each acceptance, record the trait name, source and trait revision, exact reviewed scope, evidence, and explicit maintainer approval reference. Keep the original approval separate from later agent reassessment. Record a stale or superseded scope rather than silently broadening it. Preserve raw model findings: acceptance resolves the review decision, not the machine verdict.
+
+The two callback-wording experiments were abandoned without changing the retained trait. Both preserved correct classification of the four small controls, but neither cleared the two original real-file findings. No acceptance or template amendment resulted from those experiments.

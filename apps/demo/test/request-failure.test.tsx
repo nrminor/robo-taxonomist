@@ -53,7 +53,13 @@ const failedReply = (failure: ClassificationFailure) =>
 
 it("directs invalid hints back to the editor instead of retrying the rejected request", async () => {
   const initial = failedReply(ClassificationFailure.cases.InvalidHints.make({}));
-  const mockFetch = vi.fn(() => Promise.reject(new Error("Unexpected unchanged retry")));
+
+  const mockFetch = vi.fn(() => {
+    const error = new Error("Unexpected unchanged retry");
+
+    return Promise.reject(error);
+  });
+
   const view = await renderDemo(initial, mockFetch, 400);
   await expect.element(view.getByRole("alert")).toMatchTextContent("Edit the taxonomic hints.");
   await expect.element(view.getByRole("button", { name: "Try again" })).not.toBeInTheDocument();
@@ -87,13 +93,21 @@ it("waits for an explicit retry after showing the initial rate limit and sends t
   await page.getByRole("button", { name: "Try again" }).click();
   const [url, init] = await retryRequest.started;
   expect(mockFetch).toHaveBeenCalledTimes(1);
-  const requestUrl = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+  let requestUrl: string;
+
+  if (typeof url === "string") {
+    requestUrl = url;
+  } else if (url instanceof URL) {
+    requestUrl = url.href;
+  } else {
+    requestUrl = url.url;
+  }
+
   expect(requestUrl).toContain("/api/classify");
   expect(init?.method).toBe("POST");
+  const requestBodyResponse = new Response(init?.body);
   expect(
-    Schema.decodeSync(Schema.fromJsonString(ClassifyRequest))(
-      await new Response(init?.body).text(),
-    ),
+    Schema.decodeSync(Schema.fromJsonString(ClassifyRequest))(await requestBodyResponse.text()),
   ).toEqual({ panelId: "broad" });
 });
 
@@ -112,7 +126,12 @@ it.each([
     }),
   );
 
-  const mockFetch = vi.fn(() => Promise.reject(new Error("Unexpected request")));
+  const mockFetch = vi.fn(() => {
+    const error = new Error("Unexpected request");
+
+    return Promise.reject(error);
+  });
+
   await renderDemo(initial, mockFetch, 503);
 
   await expect.element(page.getByRole("alert")).toMatchTextContent(message);
@@ -131,7 +150,12 @@ it("shows the quota reset time without offering a request that cannot succeed ye
     }),
   );
 
-  const mockFetch = vi.fn(() => Promise.reject(new Error("Unexpected request")));
+  const mockFetch = vi.fn(() => {
+    const error = new Error("Unexpected request");
+
+    return Promise.reject(error);
+  });
+
   await renderDemo(initial, mockFetch, 503);
 
   await expect
@@ -202,7 +226,12 @@ it.each([
 );
 
 it("shows safe reply guidance for malformed initial data rather than exposing its contents", async () => {
-  const mockFetch = vi.fn(() => Promise.reject(new Error("Unexpected request")));
+  const mockFetch = vi.fn(() => {
+    const error = new Error("Unexpected request");
+
+    return Promise.reject(error);
+  });
+
   await renderDemo({ invalid: "SECRET raw schema issues" }, mockFetch);
 
   await expect
@@ -225,7 +254,12 @@ it("does not display an invalid authentication kind from a malformed reply", asy
     "retryable": false
   }`);
 
-  const mockFetch = vi.fn(() => Promise.reject(new Error("Unexpected request")));
+  const mockFetch = vi.fn(() => {
+    const error = new Error("Unexpected request");
+
+    return Promise.reject(error);
+  });
+
   await renderDemo(invalid, mockFetch, 503);
 
   await expect
@@ -238,12 +272,20 @@ it("does not display an invalid authentication kind from a malformed reply", asy
 it.each([
   [
     "transport",
-    () => Promise.reject(new Error("SECRET network cause")),
+    () => {
+      const error = new Error("SECRET network cause");
+
+      return Promise.reject(error);
+    },
     "Could not complete the request. Check your connection, then try again.",
   ],
   [
     "malformed JSON",
-    () => Promise.resolve(new Response("SECRET invalid JSON")),
+    () => {
+      const response = new Response("SECRET invalid JSON");
+
+      return Promise.resolve(response);
+    },
     "Could not read the reply. Try again.",
   ],
   [
@@ -276,10 +318,9 @@ it.each([
     const [, init] = await retryRequest.started;
     expect(mockFetch).toHaveBeenCalledTimes(2);
     expect(init?.method).toBe("POST");
+    const requestBodyResponse = new Response(init?.body);
     expect(
-      Schema.decodeSync(Schema.fromJsonString(ClassifyRequest))(
-        await new Response(init?.body).text(),
-      ),
+      Schema.decodeSync(Schema.fromJsonString(ClassifyRequest))(await requestBodyResponse.text()),
     ).toEqual({ panelId: "nested" });
   },
 );
@@ -287,12 +328,20 @@ it.each([
 it.each([
   [
     "transport",
-    () => Promise.reject(new Error("SECRET network cause")),
+    () => {
+      const error = new Error("SECRET network cause");
+
+      return Promise.reject(error);
+    },
     "Could not complete the request. Check your connection, then try again.",
   ],
   [
     "malformed JSON",
-    () => Promise.resolve(new Response("SECRET invalid JSON")),
+    () => {
+      const response = new Response("SECRET invalid JSON");
+
+      return Promise.resolve(response);
+    },
     "Could not read the reply. Try again.",
   ],
 ] as const)(

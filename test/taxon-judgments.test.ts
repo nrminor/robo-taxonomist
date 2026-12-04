@@ -10,8 +10,6 @@ import {
   Fiber,
   Layer,
   Option,
-  Predicate,
-  Record,
   Result,
   Schema,
   Struct,
@@ -34,7 +32,12 @@ import {
 } from "../src/index.ts";
 import * as TestJson from "./Json.ts";
 
-const { Classify } = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
+const ProviderAnswers = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
+
+const ClassificationQuestion = Schema.TaggedStruct("Classify", {
+  instructions: Schema.String,
+  criteria: Schema.optional(Schema.Unknown),
+});
 
 it.effect("supplies direct hints to identity comparisons without changing uncertainty", () => {
   const layer = Layer.effect(
@@ -42,11 +45,20 @@ it.effect("supplies direct hints to identity comparisons without changing uncert
     DecisionModel.make({
       decide: ({ state, decisions }) => {
         expect(state).toBeNull();
-        expect(decisions.identity?.instructions).toContain("A contextual prior");
+
+        const ExpectedDecisions = Schema.Struct({
+          identity: Schema.Struct({
+            instructions: Schema.String.check(Schema.isPattern(/A contextual prior/u)),
+          }),
+        });
+
+        const matchesExpectedDecisions = Schema.is(ExpectedDecisions);
+
+        expect(decisions).toSatisfy(matchesExpectedDecisions);
 
         return Effect.succeed({
           answers: {
-            identity: Classify({
+            identity: ProviderAnswers.Classify({
               label: "undetermined",
               probabilities: {
                 same: 0,
@@ -96,7 +108,7 @@ it.effect("retains non-containment when the kind of non-containment is uncertain
       decide: () =>
         Effect.succeed({
           answers: {
-            containment: Classify({
+            containment: ProviderAnswers.Classify({
               label: "partialOverlap",
               probabilities: {
                 equal: 0.1,
@@ -141,19 +153,24 @@ it.effect.each(["left", "right"] as const)(
       DecisionModel.make({
         decide: ({ state, decisions }) => {
           expect(state).toBeNull();
-          expect(Record.keys(decisions)).toEqual(["identity"]);
-          const question = Record.get(decisions, "identity").pipe(Option.getOrThrow);
 
-          if (!Predicate.isTagged(question, "Classify"))
-            return Effect.die("Expected classification");
-          expect(Schema.decodeUnknownSync(Schema.String)(question.instructions)).toContain(
+          const { identity } = Schema.decodeUnknownSync(
+            Schema.Struct({ identity: Schema.Unknown }),
+            {
+              onExcessProperty: "error",
+            },
+          )(decisions);
+
+          const question = Schema.decodeUnknownSync(ClassificationQuestion)(identity);
+
+          expect(question.instructions).toContain(
             'Left taxon:\nScientific name: "Oak\\n\\\"A\\\""\nRight taxon:\nScientific name: "Beech\\\\B"',
           );
           expect(Schema.is(Schema.Struct({ same: Schema.String }))(question.criteria)).toBe(true);
 
           return Effect.succeed({
             answers: {
-              identity: Classify({
+              identity: ProviderAnswers.Classify({
                 label,
                 probabilities: {
                   same: 0,
@@ -188,17 +205,20 @@ it.effect("asks one identity question with quoted names and null state", () => {
       decide: ({ state, decisions }) => {
         calls++;
         expect(state).toBeNull();
-        expect(Record.keys(decisions)).toEqual(["identity"]);
-        const question = Record.get(decisions, "identity").pipe(Option.getOrThrow);
 
-        if (!Predicate.isTagged(question, "Classify")) return Effect.die("Expected classification");
-        expect(Schema.decodeUnknownSync(Schema.String)(question.instructions)).toContain(
+        const { identity } = Schema.decodeUnknownSync(Schema.Struct({ identity: Schema.Unknown }), {
+          onExcessProperty: "error",
+        })(decisions);
+
+        const question = Schema.decodeUnknownSync(ClassificationQuestion)(identity);
+
+        expect(question.instructions).toContain(
           'Left taxon:\nScientific name: "Oak\\n\\\"A\\\""\nRight taxon:\nScientific name: "Oak\\n\\\"A\\\""',
         );
 
         return Effect.succeed({
           answers: {
-            identity: Classify({
+            identity: ProviderAnswers.Classify({
               label: "same",
               probabilities: {
                 same: 1,
@@ -249,7 +269,7 @@ it.effect.each([
     Effect.provide(
       scalarLayer(
         "containment",
-        Classify({
+        ProviderAnswers.Classify({
           label,
           probabilities: {
             ...containmentProbabilities,
@@ -272,7 +292,7 @@ it.effect("uses projected containment support instead of a nonleading fine selec
     Effect.provide(
       scalarLayer(
         "containment",
-        Classify({
+        ProviderAnswers.Classify({
           label: "disjoint",
           probabilities: {
             ...containmentProbabilities,
@@ -321,7 +341,7 @@ it.effect.each([
     Effect.provide(
       scalarLayer(
         "containment",
-        Classify({
+        ProviderAnswers.Classify({
           label,
           probabilities: { ...containmentProbabilities, ...probabilities },
         }),
@@ -345,7 +365,7 @@ it.effect.each([
     Effect.provide(
       scalarLayer(
         "containment",
-        Classify({
+        ProviderAnswers.Classify({
           label: "equal",
           probabilities: {
             ...containmentProbabilities,
@@ -380,7 +400,7 @@ it.effect.each([
     Effect.provide(
       scalarLayer(
         "record0",
-        Classify({
+        ProviderAnswers.Classify({
           label,
           probabilities: {
             member: 0,
@@ -431,35 +451,36 @@ it.effect(
             "target": 0
           }`),
           );
-          const question = Record.get(decisions, "record0").pipe(Option.getOrThrow);
 
-          if (!Predicate.isTagged(question, "Classify"))
+          if (
+            !Schema.is(
+              Schema.Struct({
+                record0: Schema.TaggedStruct("Classify", { criteria: Schema.Unknown }),
+              }),
+            )(decisions)
+          )
             return Effect.die("Expected classification");
 
-          for (const [key, fragment] of [
-            ["multipleTarget0", "Target taxon node 3 "],
-            ["multipleTarget1", "Target taxon node 7 "],
-            ["multipleTarget2", "Target taxon node 5 "],
-            ["multipleTarget3", "Target taxon node 6 "],
-          ] as const) {
-            const criterion = Record.get(question.criteria, key).pipe(Option.getOrThrow);
-            expect(Schema.decodeUnknownSync(Schema.String)(criterion)).toContain(fragment);
-          }
+          const stringMatcher: unknown = expect.any(String);
+          const node3: unknown = expect.stringContaining("Target taxon node 3 ");
+          const node7: unknown = expect.stringContaining("Target taxon node 7 ");
+          const node5: unknown = expect.stringContaining("Target taxon node 5 ");
+          const node6: unknown = expect.stringContaining("Target taxon node 6 ");
 
-          expect(Record.keys(question.criteria)).toEqual([
-            "member",
-            "notMember",
-            "mixed",
-            "undetermined",
-            "multipleTarget0",
-            "multipleTarget1",
-            "multipleTarget2",
-            "multipleTarget3",
-          ]);
+          expect(decisions.record0.criteria).toStrictEqual({
+            member: stringMatcher,
+            notMember: stringMatcher,
+            mixed: stringMatcher,
+            undetermined: stringMatcher,
+            multipleTarget0: node3,
+            multipleTarget1: node7,
+            multipleTarget2: node5,
+            multipleTarget3: node6,
+          });
 
           return Effect.succeed({
             answers: {
-              record0: Classify({
+              record0: ProviderAnswers.Classify({
                 label: "multipleTarget2",
                 probabilities: {
                   member: 0,
@@ -520,19 +541,28 @@ it.effect("a nonliteral zero-name target still asks membership with valid base c
             '{"nodes":[{"_tag":"Intersection","operands":[1,2]},{"_tag":"Empty"},{"_tag":"Empty"}],"target":0}',
           ),
         );
-        const question = Record.get(decisions, "record0").pipe(Option.getOrThrow);
 
-        if (!Predicate.isTagged(question, "Classify")) return Effect.die("Expected classification");
-        expect(Record.keys(question.criteria)).toEqual([
-          "member",
-          "notMember",
-          "mixed",
-          "undetermined",
-        ]);
+        if (
+          !Schema.is(
+            Schema.Struct({
+              record0: Schema.TaggedStruct("Classify", { criteria: Schema.Unknown }),
+            }),
+          )(decisions)
+        )
+          return Effect.die("Expected classification");
+
+        const stringMatcher: unknown = expect.any(String);
+
+        expect(decisions.record0.criteria).toStrictEqual({
+          member: stringMatcher,
+          notMember: stringMatcher,
+          mixed: stringMatcher,
+          undetermined: stringMatcher,
+        });
 
         return Effect.succeed({
           answers: {
-            record0: Classify({
+            record0: ProviderAnswers.Classify({
               label: "notMember",
               probabilities: { member: 0, notMember: 1, mixed: 0, undetermined: 0 },
             }),
@@ -588,7 +618,7 @@ it.effect.each([
       Effect.provide(
         scalarLayer(
           "record0",
-          Classify({
+          ProviderAnswers.Classify({
             label,
             probabilities: pipe(
               { member: 0, notMember: 0, mixed: 0, undetermined: 0, multipleTarget0: 0 },
@@ -616,7 +646,7 @@ it.effect("includes a later target clarification in singleton membership's margi
     Effect.provide(
       scalarLayer(
         "record0",
-        Classify({
+        ProviderAnswers.Classify({
           label: "member",
           probabilities: {
             member: 0.6,
@@ -637,41 +667,136 @@ it.effect(
   () => {
     const seen: unknown[] = [];
 
+    const identityCriteria = Schema.Struct({
+      same: Schema.String,
+      different: Schema.String,
+      undetermined: Schema.String,
+      multipleLeft: Schema.String,
+      multipleRight: Schema.String,
+      multipleBoth: Schema.String,
+    });
+
+    const singleCriteria = Schema.Struct({
+      member: Schema.String,
+      notMember: Schema.String,
+      mixed: Schema.String,
+      undetermined: Schema.String,
+      multipleTarget0: Schema.String,
+    });
+
+    const unionCriteria = Schema.Struct({
+      ...singleCriteria.fields,
+      multipleTarget1: Schema.String,
+    });
+
+    const singleState = TestJson.decodeSync(
+      '{"nodes":[{"_tag":"Taxon","record":{"scientificName":"target1"}}],"target":0}',
+    );
+
+    const unionState = TestJson.decodeSync(`{
+      "nodes": [
+        { "_tag": "Union", "operands": [1, 2] },
+        { "_tag": "Taxon", "record": { "scientificName": "target2" } },
+        { "_tag": "Taxon", "record": { "scientificName": "target3" } }
+      ],
+      "target": 0
+    }`);
+
+    const fixtures = [
+      {
+        matches: Schema.is(Schema.Null),
+        state: null,
+        decisions: Schema.Struct({
+          identity: Schema.TaggedStruct("Classify", {
+            instructions: Schema.String,
+            criteria: identityCriteria,
+          }),
+        }),
+        answers: {
+          identity: ProviderAnswers.Classify({
+            label: "undetermined",
+            probabilities: {
+              same: 0,
+              different: 0,
+              undetermined: 1,
+              multipleLeft: 0,
+              multipleRight: 0,
+              multipleBoth: 0,
+            },
+          }),
+        },
+      },
+      {
+        matches: Schema.is(
+          Schema.Struct({
+            nodes: Schema.Tuple([Schema.TaggedStruct("Taxon", {})]),
+          }),
+        ),
+        state: singleState,
+        decisions: Schema.Struct({
+          record0: Schema.TaggedStruct("Classify", {
+            instructions: Schema.String,
+            criteria: singleCriteria,
+          }),
+        }),
+        answers: {
+          record0: ProviderAnswers.Classify({
+            label: "undetermined",
+            probabilities: {
+              member: 0,
+              notMember: 0,
+              mixed: 0,
+              undetermined: 1,
+              multipleTarget0: 0,
+            },
+          }),
+        },
+      },
+      {
+        matches: Schema.is(
+          Schema.Struct({
+            nodes: Schema.Tuple([
+              Schema.TaggedStruct("Union", {}),
+              Schema.TaggedStruct("Taxon", {}),
+              Schema.TaggedStruct("Taxon", {}),
+            ]),
+          }),
+        ),
+        state: unionState,
+        decisions: Schema.Struct({
+          record0: Schema.TaggedStruct("Classify", {
+            instructions: Schema.String,
+            criteria: unionCriteria,
+          }),
+        }),
+        answers: {
+          record0: ProviderAnswers.Classify({
+            label: "undetermined",
+            probabilities: {
+              member: 0,
+              notMember: 0,
+              mixed: 0,
+              undetermined: 1,
+              multipleTarget0: 0,
+              multipleTarget1: 0,
+            },
+          }),
+        },
+      },
+    ];
+
     const layer = Layer.effect(
       DecisionModel.DecisionModel,
       DecisionModel.make({
         decide: ({ state, decisions }) => {
           seen.push(state);
 
-          const answers = Record.map(
-            decisions,
-            (question): DecisionModel.ProviderClassifyAnswer => {
-              if (!Predicate.isTagged(question, "Classify"))
-                throw new Error("Expected classification");
-
-              if (
-                Record.has(question.criteria, "multipleTarget0") &&
-                !Record.has(question.criteria, "multipleTarget1")
-              )
-                expect(Record.keys(question.criteria)).toEqual([
-                  "member",
-                  "notMember",
-                  "mixed",
-                  "undetermined",
-                  "multipleTarget0",
-                ]);
-
-              return Classify({
-                label: "undetermined",
-                probabilities: Record.map(question.criteria, (_value, key) =>
-                  key === "undetermined" ? 1 : 0,
-                ),
-              });
-            },
-          );
+          const fixture = Option.getOrThrow(Array.findFirst(fixtures, (row) => row.matches(state)));
+          expect(state).toEqual(fixture.state);
+          Schema.decodeUnknownSync(fixture.decisions, { onExcessProperty: "error" })(decisions);
 
           return Effect.succeed({
-            answers,
+            answers: fixture.answers,
             usage: { inputTokens: undefined, outputTokens: undefined },
           });
         },
@@ -703,26 +828,8 @@ it.effect(
         ),
       );
 
-      const singleState = TestJson.decodeSync(
-        '{"nodes":[{"_tag":"Taxon","record":{"scientificName":"target1"}}],"target":0}',
-      );
-
       expect(singleTaxonStates).toEqual([singleState, singleState]);
-      expect(seen).toEqual(
-        expect.arrayContaining([
-          singleState,
-          // An independent wire fixture distinguishes the union from other operations.
-          TestJson.decodeSync(`{
-            "nodes": [
-              { "_tag": "Union", "operands": [1, 2] },
-              { "_tag": "Taxon", "record": { "scientificName": "target2" } },
-              { "_tag": "Taxon", "record": { "scientificName": "target3" } }
-            ],
-            "target": 0
-          }`),
-          null,
-        ]),
-      );
+      expect(seen).toEqual(expect.arrayContaining([singleState, unionState, null]));
     }).pipe(Effect.provide(layer));
   },
 );
@@ -751,38 +858,53 @@ it.effect(
       DecisionModel.DecisionModel,
       DecisionModel.make({
         probabilityPrecision: 1,
-        decide: ({ decisions }) =>
-          Effect.succeed({
-            answers: Record.map(
-              decisions,
-              (_question, key): DecisionModel.ProviderClassifyAnswer =>
-                key === "identity"
-                  ? Classify({
-                      label: "same",
-                      confidence: 0,
-                      probabilities: {
-                        same: 0.6,
-                        different: 0.3,
-                        undetermined: 0,
-                        multipleLeft: 0,
-                        multipleRight: 0,
-                        multipleBoth: 0,
-                      },
-                    })
-                  : Classify({
-                      label: "mixed",
-                      confidence: 0,
-                      probabilities: {
-                        member: 0.3,
-                        notMember: 0,
-                        mixed: 0.6,
-                        undetermined: 0,
-                        multipleTarget0: 0,
-                      },
-                    }),
-            ),
+        decide: ({ decisions }) => {
+          const identityRequest = Schema.decodeUnknownResult(
+            Schema.Struct({ identity: ClassificationQuestion }),
+            { onExcessProperty: "error" },
+          )(decisions);
+
+          if (Result.isSuccess(identityRequest)) {
+            return Effect.succeed({
+              answers: {
+                identity: ProviderAnswers.Classify({
+                  label: "same",
+                  confidence: 0,
+                  probabilities: {
+                    same: 0.6,
+                    different: 0.3,
+                    undetermined: 0,
+                    multipleLeft: 0,
+                    multipleRight: 0,
+                    multipleBoth: 0,
+                  },
+                }),
+              },
+              usage: { inputTokens: undefined, outputTokens: undefined },
+            });
+          }
+
+          Schema.decodeUnknownSync(Schema.Struct({ record0: ClassificationQuestion }), {
+            onExcessProperty: "error",
+          })(decisions);
+
+          return Effect.succeed({
+            answers: {
+              record0: ProviderAnswers.Classify({
+                label: "mixed",
+                confidence: 0,
+                probabilities: {
+                  member: 0.3,
+                  notMember: 0,
+                  mixed: 0.6,
+                  undetermined: 0,
+                  multipleTarget0: 0,
+                },
+              }),
+            },
             usage: { inputTokens: undefined, outputTokens: undefined },
-          }),
+          });
+        },
       }),
     );
 
@@ -790,6 +912,7 @@ it.effect(
       const policy = AcceptancePolicy.make({ minimumSupport: 0.65, minimumMargin: 0.3 });
       const identity = yield* Taxonomy.sameTaxon(nameA, nameB, { policy });
       expect(identity).toSatisfy(TaxonIdentityJudgment.guards.SameTaxon);
+
       const membership = yield* Taxonomy.recordBelongsTo(recordA, nameB, { policy });
       expect(membership).toSatisfy(TaxonMembershipJudgment.guards.MixedMembership);
     }).pipe(Effect.provide(layer));
@@ -845,10 +968,12 @@ it.effect(
 );
 
 it.effect.each(modelOperations)("preserves provider failure for %s", ([_key, operation]) => {
+  const reason = new AiError.UnknownError({ description: "fixture failure" });
+
   const failure = AiError.make({
     module: "TestProvider",
     method: "decide",
-    reason: new AiError.UnknownError({ description: "fixture failure" }),
+    reason,
   });
 
   let calls = 0;
@@ -963,29 +1088,35 @@ it.effect("provides shared target once and record facts once in singleton member
         expect(state).toHaveProperty("target", 0);
         expect(state).toHaveProperty("nodes.length", 1);
         expect(state).toHaveProperty("nodes.0.record", { scientificName: "Quercus" });
-        expect(Record.keys(decisions)).toEqual(["record0"]);
-        const question = Record.get(decisions, "record0").pipe(Option.getOrThrow);
+        const anyDecision: unknown = expect.anything();
 
-        if (!Predicate.isTagged(question, "Classify")) return Effect.die("Expected classification");
-        const instructions = Schema.decodeUnknownSync(Schema.String)(question.instructions);
+        expect(decisions).toStrictEqual({ record0: anyDecision });
+
+        if (
+          !Schema.is(
+            Schema.Struct({
+              record0: Schema.TaggedStruct("Classify", {
+                instructions: Schema.String,
+                criteria: Schema.Unknown,
+              }),
+            }),
+          )(decisions)
+        )
+          return Effect.die("Expected classification");
+        const instructions = decisions.record0.instructions;
         expect(instructions).toContain(
           'Record label: "Voucher \\"A\\"\\nline"\nScientific name: "Quercus robur"\nTaxonomy: "local"\nTaxon ID: "17"\nTaxonomy release: "2026"',
         );
-        expect(
-          Schema.is(
-            Schema.Struct({
-              member: Schema.String,
-              notMember: Schema.String,
-              mixed: Schema.String,
-              undetermined: Schema.String,
-            }),
-          )(question.criteria),
-        ).toBe(true);
-        expect(
-          Schema.decodeUnknownSync(Schema.String)(
-            Record.get(question.criteria, "multipleTarget0").pipe(Option.getOrThrow),
-          ),
-        ).toContain("Target taxon node 0 ");
+        const stringMatcher: unknown = expect.any(String);
+        const node0: unknown = expect.stringContaining("Target taxon node 0 ");
+
+        expect(decisions.record0.criteria).toStrictEqual({
+          member: stringMatcher,
+          notMember: stringMatcher,
+          mixed: stringMatcher,
+          undetermined: stringMatcher,
+          multipleTarget0: node0,
+        });
 
         for (const field of [
           "Record label",
@@ -999,7 +1130,7 @@ it.effect("provides shared target once and record facts once in singleton member
 
         return Effect.succeed({
           answers: {
-            record0: Classify({
+            record0: ProviderAnswers.Classify({
               label: "member",
               probabilities: {
                 member: 1,
@@ -1023,7 +1154,10 @@ it.effect("provides shared target once and record facts once in singleton member
   }).pipe(Effect.provide(layer));
 });
 
-const scalarLayer = (key: string, answer: DecisionModel.ProviderClassifyAnswer) =>
+const scalarLayer = (
+  key: "identity" | "containment" | "record0",
+  answer: DecisionModel.ProviderClassifyAnswer,
+) =>
   Layer.effect(
     DecisionModel.DecisionModel,
     DecisionModel.make({
@@ -1047,7 +1181,7 @@ it.effect.each([
     Effect.provide(
       scalarLayer(
         "identity",
-        Classify({
+        ProviderAnswers.Classify({
           label,
           probabilities: {
             same: 0,
@@ -1119,7 +1253,7 @@ it.effect.each([
     Effect.provide(
       scalarLayer(
         "identity",
-        Classify({
+        ProviderAnswers.Classify({
           label,
           probabilities: pipe(
             {
@@ -1149,7 +1283,7 @@ it.effect("accepts inclusive support and decimal margin for a selected diagnosis
     Effect.provide(
       scalarLayer(
         "identity",
-        Classify({
+        ProviderAnswers.Classify({
           label: "multipleRight",
           probabilities: {
             same: 0.4,
@@ -1171,11 +1305,15 @@ it.effect("asks the direct containment question with original left = inner", () 
     DecisionModel.make({
       decide: ({ state, decisions }) => {
         expect(state).toBeNull();
-        expect(Record.keys(decisions)).toEqual(["containment"]);
-        const question = Record.get(decisions, "containment").pipe(Option.getOrThrow);
 
-        if (!Predicate.isTagged(question, "Classify")) return Effect.die("Expected classification");
-        expect(Schema.decodeUnknownSync(Schema.String)(question.instructions)).toContain(
+        const { containment } = Schema.decodeUnknownSync(
+          Schema.Struct({ containment: Schema.Unknown }),
+          { onExcessProperty: "error" },
+        )(decisions);
+
+        const question = Schema.decodeUnknownSync(ClassificationQuestion)(containment);
+
+        expect(question.instructions).toContain(
           'Left (inner) taxon:\nScientific name: "A"\nRight (outer) taxon:\nScientific name: "B"',
         );
         expect(
@@ -1190,7 +1328,7 @@ it.effect("asks the direct containment question with original left = inner", () 
 
         return Effect.succeed({
           answers: {
-            containment: Classify({
+            containment: ProviderAnswers.Classify({
               label: "equal",
               probabilities: {
                 ...containmentProbabilities,
