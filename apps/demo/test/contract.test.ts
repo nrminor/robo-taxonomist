@@ -1,7 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Cause, DateTime, Duration, Effect, Option, Schema } from "effect";
 import { AiError } from "effect/ai";
-import { TaxonMatchJudgment } from "robo-taxonomist";
 import { panels, records } from "../src/lib/catalog.ts";
 import {
   ClassificationFailure,
@@ -23,7 +22,7 @@ it("preserves optional confidence at the panel response JSON boundary", () => {
       recordId: record.id,
       matches: panel.targets.map((target) => ({
         targetId: target.id,
-        judgment: TaxonMatchJudgment.cases.Undetermined.make({}),
+        judgment: TestJson.decodeSync('{"_tag":"Undetermined"}'),
         answer: {
           label: "undetermined",
           probabilities: { sameTaxon: 0, withinTaxon: 0, noMatch: 0, undetermined: 1 },
