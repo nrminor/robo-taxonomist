@@ -46,7 +46,7 @@ All ranges below refer to `d2980fc8`, not current line numbers. They preserve th
 
 At `16847a3a`, an [agent reconciliation](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7393259343) carried 29 of the then-reported construction findings under this approval after comparing relevant syntax and execution boundaries. That was not approval of additional scopes. Neither 35 nor 29 is a current repository-wide resolved count.
 
-### Current reconciliation at `414e418b`
+### Full-report reconciliation at `414e418b`
 
 The full report contains **56 findings: 25 carried acceptances and 31 unresolved entries**. All 25 carried entries concern `bind-construction-and-yields-before-calls`; the unresolved entries are the five pending construction decisions below and 26 findings under other traits. The additional panel outcome proposal below is one of those 26, not a 57th finding.
 
@@ -73,6 +73,12 @@ This is an agent comparison under the existing approval, not a new maintainer de
 
 The five pending construction scopes still appear in this report. Their files are unchanged since the respective assessments below. Previously accepted scopes absent from the latest report do not contribute to the carried count.
 
+### Focused set-test review at `f5f3dbc1`
+
+The later review of `test/taxon-set.test.ts` reports six findings: three construction findings at 373–745, 746–1118, and 1119–1491; two inconclusive spacing entries at 373–745 and 746–1118; and the owning-guard finding at 1–372 recorded below. This focused report does not establish a new repository-wide unresolved count.
+
+The construction entries carry the existing approval after source comparison: their original text is covered by the historical accepted ranges, and the added fixed criteria matchers and probability literals introduce no `new` or `yield`. Full-file reassessment found yields in generator bodies, not call arguments, and constructors bound or thrown rather than passed as arguments. This does not extend acceptance to either spacing entry or the guard finding. The spacing entries remain unresolved; source review identified possible boundaries between independent yield-and-assert pairs at 878–904 and 948–966.
+
 ## Pending decisions
 
 These are proposals, **not accepted findings**. This section tracks explicit adjudication requests, not the complete violation backlog. Findings absent from this ledger are not implicitly accepted.
@@ -85,6 +91,7 @@ These are proposals, **not accepted findings**. This section tracks explicit adj
 | `16847a3a` | `bind-construction-and-yields-before-calls` | `test/collection-membership.test.ts:300–598` | [Source assessment](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7393259343): generator-body yields, including the expression crossing the reported range boundary. Approval requested but not recorded. |
 | `16847a3a` | `bind-construction-and-yields-before-calls` | `test/taxon-judgments.test.ts:1–315` | [Source assessment](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7393259343): generator-body yields, no `new`. Approval requested but not recorded. |
 | `414e418b` | `represent-outcomes-as-algebraic-values` | `apps/demo/test/panel-results.test.ts:299–597` | Agent assessment: lookup unwraps at 299–309 and 324–333 assert fixture presence; failure inspections at 495–496 and 535–536 are assertions. Simulated provider failures at 487 and 530 retain `Effect.fail`. Deferred completion uses a void value, not a sentinel protocol. Proposed false positive; no maintainer approval recorded. |
+| `f5f3dbc1` | `prefer-owning-variant-guards` | `test/taxon-set.test.ts:1–372` | Agent assessment after approved replacements: TaxonSet checks use owning schema guards; `Decision.Classify` uses the permitted `Predicate.isTagged` fallback because no owning guard is supplied. Generic throws fail test assertions, as expressly permitted. No remaining violation identified. Approval of the source changes is not acceptance of this reported finding; maintainer adjudication remains pending. |
 
 ## Maintaining this ledger
 
