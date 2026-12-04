@@ -56,6 +56,7 @@ it.effect("accepts legacy classification requests and explicit boolean refresh r
     ]) {
       const decoded = yield* Schema.decodeEffect(Schema.toCodecJson(ClassifyRequest))(request);
       expect(decoded).toEqual(request);
+
       const encoded = yield* Schema.encodeEffect(Schema.toCodecJson(ClassifyRequest))(decoded);
       expect(encoded).toEqual(request);
     }

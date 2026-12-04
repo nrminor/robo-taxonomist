@@ -428,6 +428,7 @@ it("classifies through the live HTTP contract in serial bounded batches and shar
       answer: { label: "noMatch", confidence: 0.8 },
     });
     expect(questionCounts).toEqual([36, 36, 36, 36]);
+
     const cached = await handlers.classifyHttp(requestPanel());
     expect(cached.status).toBe(200);
     expect(cached.headers.get("Cache-Control")).toBe("no-store");
@@ -438,9 +439,11 @@ it("classifies through the live HTTP contract in serial bounded batches and shar
 
     expect(cachedReply).toEqual(reply);
     expect(fetch).toHaveBeenCalledTimes(4);
+
     const focused = await handlers.classifyHttp(requestPanel("focused"));
     expect(focused.status).toBe(200);
     expect(questionCounts).toEqual([36, 36, 36, 36, 60, 60, 60, 60]);
+
     const cachedBroad = await handlers.classifyHttp(requestPanel());
     expect(cachedBroad.status).toBe(200);
     expect(fetch).toHaveBeenCalledTimes(8);

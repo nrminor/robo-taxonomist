@@ -549,6 +549,7 @@ it.effect("cancels one HTTP waiter without cancelling another request for the sa
     const body = yield* Effect.promise(() => response.text());
     expect(body).toBe("");
     yield* expectCount(interruptions, 0);
+
     yield* Deferred.succeed(release, undefined);
     const remainingResponse = yield* Effect.promise(() => remaining);
     expect(remainingResponse.status).toBe(200);

@@ -877,30 +877,37 @@ it.effect("uses only the listed literal Empty shortcuts, without certifying othe
   return Effect.gen(function* () {
     const emptySubset = yield* TaxonSet.isSubsetOf(empty, problematic);
     expect(emptySubset).toEqual(TaxonSetRelationJudgment.cases.Yes.make({ relation: "subset" }));
+
     const properSubset = yield* TaxonSet.isProperSubsetOf(problematic, empty);
     expect(properSubset).toEqual(
       TaxonSetRelationJudgment.cases.No.make({ relation: "proper-subset" }),
     );
+
     const emptyEquivalence = yield* TaxonSet.equivalent(empty, empty);
     expect(emptyEquivalence).toEqual(
       TaxonSetRelationJudgment.cases.Yes.make({ relation: "equivalent" }),
     );
+
     const leftEmptyOverlap = yield* TaxonSet.overlaps(empty, problematic);
     expect(leftEmptyOverlap).toEqual(
       TaxonSetRelationJudgment.cases.No.make({ relation: "overlap" }),
     );
+
     const rightEmptyOverlap = yield* TaxonSet.overlaps(problematic, empty);
     expect(rightEmptyOverlap).toEqual(
       TaxonSetRelationJudgment.cases.No.make({ relation: "overlap" }),
     );
+
     const leftEmptyDisjoint = yield* TaxonSet.disjoint(empty, problematic);
     expect(leftEmptyDisjoint).toEqual(
       TaxonSetRelationJudgment.cases.Yes.make({ relation: "disjoint" }),
     );
+
     const rightEmptyDisjoint = yield* TaxonSet.disjoint(problematic, empty);
     expect(rightEmptyDisjoint).toEqual(
       TaxonSetRelationJudgment.cases.Yes.make({ relation: "disjoint" }),
     );
+
     const invalidOperand = {};
     // @ts-expect-error Shortcut facts do not validate the unused right operand.
     const invalidOperandSubset = yield* TaxonSet.isSubsetOf(empty, invalidOperand);
@@ -947,22 +954,28 @@ it.effect("does not invent emptiness or inhabitation from nonliteral syntax", ()
   return Effect.gen(function* () {
     const subset = yield* TaxonSet.isSubsetOf(nonliteralEmpty, empty);
     expect(subset).toEqual(TaxonSetRelationJudgment.cases.Yes.make({ relation: "subset" }));
+
     const leftEquivalence = yield* TaxonSet.equivalent(empty, a);
     expect(leftEquivalence).toEqual(
       TaxonSetRelationJudgment.cases.Yes.make({ relation: "equivalent" }),
     );
+
     const rightEquivalence = yield* TaxonSet.equivalent(a, empty);
     expect(rightEquivalence).toEqual(
       TaxonSetRelationJudgment.cases.Yes.make({ relation: "equivalent" }),
     );
+
     const properSubset = yield* TaxonSet.isProperSubsetOf(empty, nonliteralEmpty);
     expect(properSubset).toEqual(
       TaxonSetRelationJudgment.cases.Yes.make({ relation: "proper-subset" }),
     );
+
     const overlap = yield* TaxonSet.overlaps(zeroNames, zeroNames);
     expect(overlap).toEqual(TaxonSetRelationJudgment.cases.Yes.make({ relation: "overlap" }));
+
     const disjoint = yield* TaxonSet.disjoint(nonliteralEmpty, nonliteralEmpty);
     expect(disjoint).toEqual(TaxonSetRelationJudgment.cases.No.make({ relation: "disjoint" }));
+
     expect(seen).toHaveLength(6);
     expect(seen[4]).toEqual(
       TestJson.decodeSync(`{
