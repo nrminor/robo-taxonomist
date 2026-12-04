@@ -13,12 +13,10 @@ import {
   MutableRef,
   Option,
   Predicate,
-  Record,
   Result,
   Schema,
-  String,
 } from "effect";
-import { AiError, Decision, DecisionModel } from "effect/ai";
+import { AiError, DecisionModel } from "effect/ai";
 import {
   AcceptancePolicy,
   Errors,
@@ -31,12 +29,17 @@ import * as TestJson from "./Json.ts";
 
 const ProviderAnswers = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
 
-function relationQuestion(decisions: Readonly<globalThis.Record<string, Decision.Any>>) {
-  const question = Option.getOrThrow(Record.get(decisions, "relation"));
+function relationQuestion(decisions: unknown) {
+  const { relation } = Schema.decodeUnknownSync(Schema.Struct({ relation: Schema.Unknown }), {
+    onExcessProperty: "error",
+  })(decisions);
 
-  if (!Predicate.isTagged(question, "Classify")) throw new Error("Expected classification");
+  const classification = Schema.TaggedStruct("Classify", {
+    instructions: Schema.String,
+    criteria: Schema.Record(Schema.String, Schema.NullOr(Schema.String)),
+  });
 
-  return question;
+  return Schema.decodeUnknownSync(classification)(relation);
 }
 
 it("constructs an empty set from an empty collection", () => {
@@ -200,33 +203,26 @@ const operations = [
   ["disjoint", TaxonSet.disjoint, "No", "Yes", "partialOverlap", "disjoint"],
 ] as const;
 
-// Literal provider protocol, independent of production criteria and projection tables.
-const baseRelationLabels = [
-  "equal",
-  "properSubset",
-  "properSuperset",
-  "partialOverlap",
-  "disjoint",
-  "bothEmpty",
-  "leftEmpty",
-  "rightEmpty",
-  "undetermined",
-] as const;
+const baseProbabilities = {
+  equal: 0,
+  properSubset: 0,
+  properSuperset: 0,
+  partialOverlap: 0,
+  disjoint: 0,
+  bothEmpty: 0,
+  leftEmpty: 0,
+  rightEmpty: 0,
+  undetermined: 0,
+};
+
+const defaultDiagnoses = { multipleLeft0: 0, multipleRight0: 0 };
 
 function relationProbabilities(
-  probabilities: Readonly<globalThis.Record<string, number>>,
-  diagnoses: Readonly<globalThis.Record<string, number>> = { multipleLeft0: 0, multipleRight0: 0 },
+  probabilities: Partial<typeof baseProbabilities & typeof defaultDiagnoses>,
+  diagnoses: Partial<typeof defaultDiagnoses> = defaultDiagnoses,
 ) {
   return {
-    equal: 0,
-    properSubset: 0,
-    properSuperset: 0,
-    partialOverlap: 0,
-    disjoint: 0,
-    bothEmpty: 0,
-    leftEmpty: 0,
-    rightEmpty: 0,
-    undetermined: 0,
+    ...baseProbabilities,
     ...diagnoses,
     ...probabilities,
   };
@@ -249,15 +245,13 @@ it.effect.each(operations)(
           expect(state).toHaveProperty("nodes.length", 2);
           expect(state).toHaveProperty("nodes.0.record", { scientificName: "A" });
           expect(state).toHaveProperty("nodes.1.record", { scientificName: "C" });
-          const question = relationQuestion(decisions);
+          relationQuestion(decisions);
 
           return Effect.succeed({
             answers: {
               relation: ProviderAnswers.Classify({
                 label: "multipleRight0",
-                probabilities: Record.map(question.criteria, (_value, key) =>
-                  key === "multipleRight0" ? 1 : 0,
-                ),
+                probabilities: relationProbabilities({ multipleRight0: 1 }),
               }),
             },
             usage: { inputTokens: undefined, outputTokens: undefined },
@@ -305,15 +299,18 @@ it.effect(
             "right": 3
           }`),
           );
-          const question = relationQuestion(decisions);
+          relationQuestion(decisions);
 
           return Effect.succeed({
             answers: {
               relation: ProviderAnswers.Classify({
                 label: "multipleLeft1",
-                probabilities: Record.map(question.criteria, (_value, key) =>
-                  key === "multipleLeft1" ? 1 : 0,
-                ),
+                probabilities: {
+                  ...baseProbabilities,
+                  multipleLeft0: 0,
+                  multipleLeft1: 1,
+                  multipleRight0: 0,
+                },
               }),
             },
             usage: { inputTokens: undefined, outputTokens: undefined },
@@ -803,14 +800,23 @@ it.effect(
         decide: ({ decisions }) => {
           calls++;
           const question = relationQuestion(decisions);
-          expect(Record.keys(question.criteria)).toEqual([
-            ...baseRelationLabels,
-            "multipleLeft0",
-            "multipleLeft1",
-            "multipleLeft2",
-            "multipleRight0",
-            "multipleRight1",
-          ]);
+          const stringMatcher: unknown = expect.any(globalThis.String);
+          expect(question.criteria).toStrictEqual({
+            equal: stringMatcher,
+            properSubset: stringMatcher,
+            properSuperset: stringMatcher,
+            partialOverlap: stringMatcher,
+            disjoint: stringMatcher,
+            bothEmpty: stringMatcher,
+            leftEmpty: stringMatcher,
+            rightEmpty: stringMatcher,
+            undetermined: stringMatcher,
+            multipleLeft0: stringMatcher,
+            multipleLeft1: stringMatcher,
+            multipleLeft2: stringMatcher,
+            multipleRight0: stringMatcher,
+            multipleRight1: stringMatcher,
+          });
 
           const ExpectedCriteria = Schema.Struct({
             multipleLeft0: Schema.String.check(Schema.isPattern(/Left taxon node 3 /u)),
@@ -828,16 +834,22 @@ it.effect(
             answers: {
               relation: ProviderAnswers.Classify({
                 label: "multipleRight1",
-                probabilities: relationProbabilities(
-                  { multipleRight1: 1 },
-                  {
-                    multipleLeft0: 0,
-                    multipleLeft1: 0,
-                    multipleLeft2: 0,
-                    multipleRight0: 0,
-                    multipleRight1: 0,
-                  },
-                ),
+                probabilities: {
+                  equal: 0,
+                  properSubset: 0,
+                  properSuperset: 0,
+                  partialOverlap: 0,
+                  disjoint: 0,
+                  bothEmpty: 0,
+                  leftEmpty: 0,
+                  rightEmpty: 0,
+                  undetermined: 0,
+                  multipleLeft0: 0,
+                  multipleLeft1: 0,
+                  multipleLeft2: 0,
+                  multipleRight0: 0,
+                  multipleRight1: 1,
+                },
               }),
             },
             usage: { inputTokens: undefined, outputTokens: undefined },
@@ -923,6 +935,99 @@ it.effect("does not invent emptiness or inhabitation from nonliteral syntax", ()
   const nonliteralEmpty = TaxonSet.difference(a, a);
   const zeroNames = TaxonSet.union(empty, empty);
   const seen: unknown[] = [];
+  const stringMatcher: unknown = expect.any(globalThis.String);
+
+  const baseCriteria = {
+    equal: stringMatcher,
+    properSubset: stringMatcher,
+    properSuperset: stringMatcher,
+    partialOverlap: stringMatcher,
+    disjoint: stringMatcher,
+    bothEmpty: stringMatcher,
+    leftEmpty: stringMatcher,
+    rightEmpty: stringMatcher,
+    undetermined: stringMatcher,
+  };
+
+  const emptyNode = Schema.TaggedStruct("Empty", {});
+  const taxonNode = Schema.TaggedStruct("Taxon", {});
+  const differenceNode = Schema.TaggedStruct("Difference", {});
+  const unionNode = Schema.TaggedStruct("Union", {});
+
+  const fixtures = [
+    {
+      matches: Schema.is(
+        Schema.Struct({
+          nodes: Schema.Tuple([differenceNode, taxonNode, emptyNode]),
+          left: Schema.Literal(0),
+          right: Schema.Literal(2),
+        }),
+      ),
+      criteria: { ...baseCriteria, multipleLeft0: stringMatcher },
+      label: "equal",
+      probabilities: relationProbabilities({ equal: 1 }, { multipleLeft0: 0 }),
+    },
+    {
+      matches: Schema.is(
+        Schema.Struct({
+          nodes: Schema.Tuple([emptyNode, taxonNode]),
+          left: Schema.Literal(0),
+          right: Schema.Literal(1),
+        }),
+      ),
+      criteria: { ...baseCriteria, multipleRight0: stringMatcher },
+      label: "equal",
+      probabilities: relationProbabilities({ equal: 1 }, { multipleRight0: 0 }),
+    },
+    {
+      matches: Schema.is(
+        Schema.Struct({
+          nodes: Schema.Tuple([taxonNode, emptyNode]),
+          left: Schema.Literal(0),
+          right: Schema.Literal(1),
+        }),
+      ),
+      criteria: { ...baseCriteria, multipleLeft0: stringMatcher },
+      label: "equal",
+      probabilities: relationProbabilities({ equal: 1 }, { multipleLeft0: 0 }),
+    },
+    {
+      matches: Schema.is(
+        Schema.Struct({
+          nodes: Schema.Tuple([emptyNode, differenceNode, taxonNode]),
+          left: Schema.Literal(0),
+          right: Schema.Literal(1),
+        }),
+      ),
+      criteria: { ...baseCriteria, multipleRight0: stringMatcher },
+      label: "properSubset",
+      probabilities: relationProbabilities({ properSubset: 1 }, { multipleRight0: 0 }),
+    },
+    {
+      matches: Schema.is(
+        Schema.Struct({
+          nodes: Schema.Tuple([unionNode, emptyNode]),
+          left: Schema.Literal(0),
+          right: Schema.Literal(0),
+        }),
+      ),
+      criteria: baseCriteria,
+      label: "equal",
+      probabilities: relationProbabilities({ equal: 1 }, {}),
+    },
+    {
+      matches: Schema.is(
+        Schema.Struct({
+          nodes: Schema.Tuple([differenceNode, taxonNode]),
+          left: Schema.Literal(0),
+          right: Schema.Literal(0),
+        }),
+      ),
+      criteria: { ...baseCriteria, multipleLeft0: stringMatcher, multipleRight0: stringMatcher },
+      label: "equal",
+      probabilities: relationProbabilities({ equal: 1 }),
+    },
+  ];
 
   const layer = Layer.effect(
     DecisionModel.DecisionModel,
@@ -930,19 +1035,14 @@ it.effect("does not invent emptiness or inhabitation from nonliteral syntax", ()
       decide: ({ state, decisions }) => {
         seen.push(state);
         const question = relationQuestion(decisions);
-        expect(Record.keys(decisions)).toEqual(["relation"]);
-
-        if (seen.length === 5) expect(Record.keys(question.criteria)).toEqual(baseRelationLabels);
-
-        const label = seen.length === 4 ? "properSubset" : "equal";
+        const fixture = Option.getOrThrow(Array.findFirst(fixtures, (row) => row.matches(state)));
+        expect(question.criteria).toStrictEqual(fixture.criteria);
 
         return Effect.succeed({
           answers: {
             relation: ProviderAnswers.Classify({
-              label,
-              probabilities: Record.map(question.criteria, (_value, key) =>
-                key === label ? 1 : 0,
-              ),
+              label: fixture.label,
+              probabilities: fixture.probabilities,
             }),
           },
           usage: { inputTokens: undefined, outputTokens: undefined },
@@ -1086,22 +1186,61 @@ for (const [relation, operation, yesTag, , yesLabel, noLabel] of operations) {
 it.effect("builds per-execution name inventories for repeated and interleaved set requests", () => {
   const a = TaxonSet.of(TaxonName.make("A"));
   const b = TaxonSet.of(TaxonName.make("B"));
-  const seen: string[][] = [];
+  const seen: unknown[] = [];
+  const stringMatcher: unknown = expect.any(globalThis.String);
+  const leftNode0: unknown = expect.stringContaining("Left taxon node 0 ");
+  const rightNode0: unknown = expect.stringContaining("Right taxon node 0 ");
+  const leftNode1: unknown = expect.stringContaining("Left taxon node 1 ");
+  const leftNode2: unknown = expect.stringContaining("Left taxon node 2 ");
+
+  const baseCriteria = {
+    equal: stringMatcher,
+    properSubset: stringMatcher,
+    properSuperset: stringMatcher,
+    partialOverlap: stringMatcher,
+    disjoint: stringMatcher,
+    bothEmpty: stringMatcher,
+    leftEmpty: stringMatcher,
+    rightEmpty: stringMatcher,
+    undetermined: stringMatcher,
+  };
+
+  const sharedLeafCriteria = Schema.is(Schema.Struct({ multipleRight0: Schema.String }));
+  const unionCriteria = Schema.is(Schema.Struct({ multipleLeft1: Schema.String }));
 
   const layer = Layer.effect(
     DecisionModel.DecisionModel,
     DecisionModel.make({
       decide: ({ decisions }) => {
         const question = relationQuestion(decisions);
-        seen.push(Record.keys(question.criteria));
+        seen.push(question.criteria);
+
+        const isSharedLeaf = sharedLeafCriteria(question.criteria);
+
+        if (isSharedLeaf) {
+          expect(question.criteria).toStrictEqual({
+            ...baseCriteria,
+            multipleLeft0: leftNode0,
+            multipleRight0: rightNode0,
+          });
+        } else {
+          expect(unionCriteria(question.criteria)).toBe(true);
+          expect(question.criteria).toStrictEqual({
+            ...baseCriteria,
+            multipleLeft0: leftNode1,
+            multipleLeft1: leftNode2,
+          });
+        }
+
+        const probabilities = isSharedLeaf
+          ? relationProbabilities({ undetermined: 1 })
+          : { ...baseProbabilities, undetermined: 1, multipleLeft0: 0, multipleLeft1: 0 };
 
         return Effect.succeed({
           answers: {
             relation: ProviderAnswers.Classify({
               label: "undetermined",
-              probabilities: Record.map(question.criteria, (_value, key) =>
-                key === "undetermined" ? 1 : 0,
-              ),
+              probabilities,
             }),
           },
           usage: { inputTokens: undefined, outputTokens: undefined },
@@ -1116,24 +1255,9 @@ it.effect("builds per-execution name inventories for repeated and interleaved se
   return Effect.gen(function* () {
     yield* Effect.all([first, second], { concurrency: 2 });
     yield* first;
-    expect(
-      Array.sort(
-        Iterable.map(seen, (keys) => keys.join(",")),
-        String.Order,
-      ),
-    ).toEqual(
-      Array.sort(
-        Iterable.map(
-          [
-            [...baseRelationLabels, "multipleLeft0", "multipleRight0"],
-            [...baseRelationLabels, "multipleLeft0", "multipleLeft1"],
-            [...baseRelationLabels, "multipleLeft0", "multipleRight0"],
-          ],
-          (keys) => keys.join(","),
-        ),
-        String.Order,
-      ),
-    );
+    expect(seen).toHaveLength(3);
+    expect(Array.filter(seen, sharedLeafCriteria)).toHaveLength(2);
+    expect(Array.filter(seen, unionCriteria)).toHaveLength(1);
   }).pipe(Effect.provide(layer));
 });
 
@@ -1287,7 +1411,7 @@ it.effect("maps a single overlap observation to disjoint without another classif
     DecisionModel.make({
       decide: ({ decisions }) => {
         calls++;
-        expect(Record.keys(decisions)).toEqual(["relation"]);
+        relationQuestion(decisions);
 
         return Effect.succeed({
           answers: {
@@ -1318,7 +1442,6 @@ it.effect("asks overlap directly with one complete-expression classification", (
     DecisionModel.make({
       decide: ({ decisions }) => {
         calls++;
-        expect(Record.keys(decisions)).toEqual(["relation"]);
         const question = relationQuestion(decisions);
 
         const ExpectedCriteria = Schema.Struct({
@@ -1359,7 +1482,6 @@ it.effect("asks organism-set equivalence directly even for the same expression",
     DecisionModel.make({
       decide: ({ decisions }) => {
         calls++;
-        expect(Record.keys(decisions)).toEqual(["relation"]);
         const question = relationQuestion(decisions);
 
         const ExpectedCriteria = Schema.Struct({
@@ -1400,7 +1522,6 @@ it.effect("asks proper subset directly, including unequal organism sets", () => 
     DecisionModel.make({
       decide: ({ decisions }) => {
         calls++;
-        expect(Record.keys(decisions)).toEqual(["relation"]);
         const question = relationQuestion(decisions);
 
         const ExpectedCriteria = Schema.Struct({
@@ -1462,7 +1583,6 @@ it.effect(
             "right": 3
           }`),
           );
-          expect(Record.keys(decisions)).toEqual(["relation"]);
           const question = relationQuestion(decisions);
 
           const ExpectedCriteria = Schema.Struct({
@@ -1483,9 +1603,13 @@ it.effect(
             answers: {
               relation: ProviderAnswers.Classify({
                 label: "properSubset",
-                probabilities: Record.map(question.criteria, (_value, key) =>
-                  key === "properSubset" ? 1 : 0,
-                ),
+                probabilities: {
+                  ...baseProbabilities,
+                  properSubset: 1,
+                  multipleLeft0: 0,
+                  multipleLeft1: 0,
+                  multipleRight0: 0,
+                },
               }),
             },
             usage: { inputTokens: undefined, outputTokens: undefined },
