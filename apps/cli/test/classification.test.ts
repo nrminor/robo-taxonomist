@@ -639,7 +639,8 @@ it.effect("retains all records with empty outcomes when the panel offers no taxa
       Schema.decodeEffect(Schema.fromJsonString(Schema.Json))(line),
     );
 
-    const expectedPanel = Documents.SetDocument.cases.Empty.make({});
+    const expectedPanel = yield* TestJson.decode('{"_tag":"Empty"}');
+
     expect(wire).toEqual([
       {
         panel: expectedPanel,
