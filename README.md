@@ -20,20 +20,6 @@ pnpm add robo-taxonomist
 
 This release supports Effect `^4.0.0`. With default settings, pnpm and other package managers will automatically install the right version of Effect if missing. If your application already uses Effect, make sure its version satisfies the library's peer requirement.
 
-## Repository checks
-
-Run `mise run bootstrap` and `mise run demo:browser:install` to prepare a checkout. Run `mise run check` before handoff: it builds and tests the project and reviews changed source and tests against Traits. Use `mise run check:fast` between edits or `mise run check:offline` for the full credential-free suite.
-
-Traits sends selected changed files to the configured decision provider (currently Cloudflare). On macOS, configure its local credentials with `mise run demo:credentials:account` and `mise run demo:credentials:token`.
-
-The unattended review uses the same stored traits as the standard Traits MCP server. For local OpenCode setup, run `mise run traits:credentials:key`, `mise run traits:credentials:check`, and `mise run traits:connect`. No OpenAI key is needed in CI.
-
-The Traits review gate requires zero unresolved findings. Fix violations and investigate inconclusive results. A maintainer may resolve a specific false positive in the PR review by recording the source revision, file and location, trait, evidence, and explicit approval. General approval of this policy does not resolve any finding. Changes relevant to the finding or trait invalidate that resolution and require review again.
-
-Before revisiting reported findings, consult the [Traits review decision ledger](.agents/traits-review.md) for revision-specific accepted findings and pending decisions. Keep it updated with approval references and reassessment evidence; it does not suppress findings or change the gate.
-
-The CLI and `traits-review` status still fail when any finding is reported, even if a maintainer resolves it; approval does not make the check green. If branch protection requires that status, a maintainer with an authorized GitHub bypass must use it for that PR after confirming every finding is resolved and the other required checks pass. If no bypass is available, the PR remains blocked. Operational errors are not findings and must be fixed and the review rerun; they cannot be resolved as false positives.
-
 Most operations in this library require internet access as well as access to a live decision model. Wire it up in an Effect `DecisionModel` layer, as demonstrated below.
 
 ## Example

@@ -6,4 +6,8 @@ Propose a new rule or strengthen an existing rule when a recurring mistake can b
 
 Discuss and obtain explicit maintainer approval **before** adding any exception or weakening or removing a rule. This includes inline suppressions, allowlists, narrower scopes, new ignores, severity changes, and replacement with a weaker check. A comment records an approved exception; it does not grant approval. For a removal, identify what will no longer be enforced or show that the replacement preserves the behavior. Until approved, keep enforcement in place and report the finding.
 
-A maintainer may resolve a specific Traits false positive using the PR review process in `README.md`. This does not approve a suppression or other rule change.
+Run `mise run check` before handoff. The Traits gate requires zero unresolved findings: fix violations and investigate inconclusive results. Only explicit maintainer approval in the PR review resolves a specific false positive; record the source revision, file/location, trait, and evidence. Relevant source or trait changes invalidate that resolution. Consult and update `.agents/traits-review.md` with approval references and reassessment evidence.
+
+Adjudication neither authorizes suppressions or rule changes nor makes the raw CLI/status green. A required failing status needs an authorized maintainer bypass for that PR, with every finding resolved and all other required checks passing; without one, the PR stays blocked. Operational errors must be fixed and the review rerun, not adjudicated as false positives.
+
+Every `README.md` change requires user review and explicit approval of the proposed diff, including wording and placement, before it is applied. Approval of a broader task or release is not a substitute. Keep the README focused on helping library users understand, install, and use the package; maintainer and agent procedures belong outside that reader's path.
