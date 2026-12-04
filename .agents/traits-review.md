@@ -79,7 +79,83 @@ The later review of `test/taxon-set.test.ts` reports six findings: three constru
 
 The construction entries carry the existing approval after source comparison: their original text is covered by the historical accepted ranges, and the added fixed criteria matchers and probability literals introduce no `new` or `yield`. Full-file reassessment found yields in generator bodies, not call arguments, and constructors bound or thrown rather than passed as arguments. This does not extend acceptance to either spacing entry or the guard finding. The spacing entries remain unresolved; source review identified possible boundaries between independent yield-and-assert pairs at 878–904 and 948–966.
 
-## Pending decisions
+## Final full review at `929566c8`
+
+The full PR review assessed **36 files and reported 54 findings in 24 files: 20 carried acceptances and 34 pending adjudications**. The pending set comprises nine construction findings and 25 other findings. All rows P01–P34 below are proposals, not maintainer decisions. Source and trait definitions are pinned to `929566c8`; this section does not approve future changes or general exceptions.
+
+Full offline verification passed on `b2014f13`: 971 tests, 26 lint-rule test files, formatting, lint, types, Knip, consumer checks, and builds. The only source change in `929566c8` is one blank line; formatting passed again, and the full live report was rerun at that revision. Source review and syntax inspection support these proposals; they do not make the failing model check pass.
+
+### Carried construction acceptances
+
+These 20 entries retain the original approval after comparison with the recorded reconciliations. Line shifts and previously revalidated constructor qualification do not invalidate an acceptance. The fixed-fixture replacements introduce no new `new` or `yield` evaluation in invocation arguments or immediate-execution boundaries; removed construction/encoding expressions do not create a new prohibited expression. Added bound yields and previously unapproved scopes are instead listed as pending below.
+
+| File | Current carried range |
+| --- | --- |
+| `apps/cli/src/inputs.ts` | 1–252 |
+| `apps/cli/test/http-runtime.test.ts` | 1–245 |
+| `apps/cli/test/membership.test.ts` | 1–249 |
+| `apps/cli/test/ncbi-lookup.test.ts` | 1–334 |
+| `apps/demo/src/server/clef-model.ts` | 1–336 |
+| `apps/demo/test/contract.test.ts` | 1–346 |
+| `apps/demo/test/credentials.test.ts` | 1–171 |
+| `apps/demo/test/fixture-fetch.ts` | 1–127 |
+| `apps/demo/test/route.test.ts` | 1–363 |
+| `apps/demo/test/route.test.ts` | 364–726 |
+| `src/TaxonLookupLayers/NcbiDump.ts` | 1–366 |
+| `test/classify-records.test.ts` | 689–918 |
+| `test/collection-membership.test.ts` | 898–1197 |
+| `test/collection-membership.test.ts` | 1497–1796 |
+| `test/collection-membership.test.ts` | 2096–2395 |
+| `test/taxon-judgments.test.ts` | 338–675 |
+| `test/taxon-judgments.test.ts` | 1013–1350 |
+| `test/taxon-set.test.ts` | 408–814 |
+| `test/taxon-set.test.ts` | 815–1221 |
+| `test/taxon-set.test.ts` | 1222–1629 |
+
+### Pending adjudication packet
+
+Whole-file syntax review of the construction requests found no `new` or `yield` evaluated in invocation arguments; callback/generator bodies and chunk-crossing expressions were inspected separately. For the other traits, the table records why the observed code satisfies the specific rule. Approving code edits, retaining this ledger, or observing a finding disappear does not approve any row.
+
+| ID | Trait | Reported scope | Raw verdict | Source assessment |
+| --- | --- | --- | --- | --- |
+| P01 | `bind-construction-and-yields-before-calls` | `apps/cli/test/classification.test.ts:1–372` | violation | New JSON fixture decoding is bound with `const expectedPanel = yield* TestJson.decode(...)` before use. The changed range needs fresh approval; no yield executes in invocation arguments. |
+| P02 | `keep-wire-expectations-independent` | `apps/cli/test/classification.test.ts:1–372` | inconclusive | Empty and unranked output expectations use independently parsed JSON, with literal tags, absent support, framing, and request counts checked. The test crossing the chunk boundary was reviewed in full; the later Empty-panel oracle was also made independent. |
+| P03 | `bind-construction-and-yields-before-calls` | `apps/cli/test/cli.test.ts:1–274` | violation | Previously requested at `296f39b0`: the added yielded expectation is bound before consumption. The current file is unchanged since that assessment. |
+| P04 | `bind-construction-and-yields-before-calls` | `apps/cli/test/comparisons.test.ts:458–915` | violation | Previously requested at `296f39b0`: no `new` expressions; yields execute in generator bodies outside invocation arguments. The current file is unchanged since that assessment. |
+| P05 | `bind-construction-and-yields-before-calls` | `apps/cli/test/http-runtime.test.ts:246–490` | violation | Previously requested at `16847a3a`: generator-body yields and a constructor used as a receiver, not an argument. Deferred bodies were inspected separately. |
+| P06 | `bind-construction-and-yields-before-calls` | `apps/cli/test/http.test.ts:1–282` | violation | This range extends beyond the original 1–278 approval. Full syntax review found bound values and deferred generator-body yields, not argument-evaluated construction or yields. |
+| P07 | `bind-construction-and-yields-before-calls` | `apps/cli/test/http.test.ts:283–565` | violation | Newly reported scope. Document values such as `oak` are bound before use; yields are in generator bodies, not invocation arguments. |
+| P08 | `bind-construction-and-yields-before-calls` | `apps/cli/test/http.test.ts:848–1130` | violation | New `response.json` and independent JSON-decoding yields bind `json` and `expectedJson` before comparison. The changed expressions require fresh approval. |
+| P09 | `keep-wire-expectations-independent` | `apps/cli/test/http.test.ts:848–1130` | violation | The identifier-only clarification makes one `decoded-and-response` request. Its raw JSON is compared with a handwritten complete expectation and explicitly lacks metadata and curator. The additional constructor comparison checks the decoded domain result, not the wire oracle. |
+| P10 | `make-tracked-files-earn-their-place` | `apps/cli/test/membership.test.ts:1–249` | inconclusive | Owns membership command, stdin/file, provider, and output contracts not duplicated by CLI command-discovery tests; consumed by the CLI test configuration. |
+| P11 | `separate-fixed-shapes-from-runtime-collections` | `apps/demo/src/components/demo.tsx:1–267` | violation | `Struct.omit` and `Struct.assign` update the fixed request schema. Panel identifiers are field values, not runtime field names or dictionary keys. |
+| P12 | `space-control-flow-by-phase` | `apps/demo/src/components/demo.tsx:1–267` | violation | Setup, commit effect, and rendering have visible boundaries. The small InitialReader read/effect pair is one operation; padding it would not expose an independent phase. |
+| P13 | `space-control-flow-by-phase` | `apps/demo/src/server/clef-model.ts:1–336` | violation | Validation, encoding, transport/status checks, decoding, and return are already separated. Adjacent wire/received statements belong to the same decoding operation. |
+| P14 | `make-tracked-files-earn-their-place` | `apps/demo/test/browser-setup.ts:1–10` | inconclusive | Explicitly consumed by `apps/demo/vitest.config.ts`; shares global CSS loading and React/storage/theme cleanup across browser tests. It is authored setup, not generated or personal state. |
+| P15 | `keep-wire-expectations-independent` | `apps/demo/test/contract.test.ts:1–346` | violation | The confidence fixture uses independently parsed Undetermined JSON. Encoded failures have literal tag/field checks. Malformed retry delays are authored independently; Infinity deliberately remains a JavaScript value so the rejection case is preserved. |
+| P16 | `space-control-flow-by-phase` | `apps/demo/test/contract.test.ts:1–346` | inconclusive | Independent decode and encode checks are now separated. Within each check, the decode/read and assertions form one operation; no further independent phase requiring separation was identified. |
+| P17 | `space-control-flow-by-phase` | `apps/demo/test/live-classify.test.ts:394–787` | inconclusive | Cache, focused-request, and cached-broad scenarios now have explicit boundaries. Each response read remains together with its associated status/count assertions. |
+| P18 | `represent-outcomes-as-algebraic-values` | `apps/demo/test/panel-results.test.ts:299–597` | violation | Lookups unwrap expected test fixtures; throws fail assertions. Provider failure simulations use `Effect.fail`. Deferred void completion coordinates execution rather than representing a success/failure sentinel. |
+| P19 | `make-tracked-files-earn-their-place` | `apps/demo/test/request-failure.test.tsx:1–359` | inconclusive | Included by the browser test project; covers failure guidance, retry policy, request payloads, and secret-safe errors rather than merely duplicating retained-display tests. |
+| P20 | `space-control-flow-by-phase` | `apps/demo/test/request-failure.test.tsx:1–359` | inconclusive | Panel selection, observed failure, retry, and request inspection form an intentionally interleaved interaction/verification sequence. No additional independent phase was identified that warrants another gap. |
+| P21 | `make-tracked-files-earn-their-place` | `apps/demo/test/route.test.ts:1–363` | inconclusive | Included by the demo node test project; owns HTTP status, redaction, refresh/cache, malformed-input, cancellation, and POST contracts. Documented setup and configured dependencies were inspected; no fresh-checkout execution is claimed by this assessment. |
+| P22 | `bind-construction-and-yields-before-calls` | `test/collection-membership.test.ts:300–598` | violation | Previously requested at `16847a3a`: generator-body yields, including the expression crossing the chunk boundary, do not execute as invocation arguments. |
+| P23 | `space-control-flow-by-phase` | `test/collection-membership.test.ts:1797–2095` | inconclusive | Deferred releases form one ordered concurrent-execution choreography. Joining the computation and asserting results are already separated; splitting each release would fragment that operation. |
+| P24 | `keep-effect-import-names` | `test/rank-comparison.test.ts:250–499` | inconclusive | Array and Record are unaliased Effect imports. The reported uses are Effect APIs, not unqualified native globals. |
+| P25 | `represent-outcomes-as-algebraic-values` | `test/rank-comparison.test.ts:250–499` | violation | Tests consume Effect outcomes and assert returned judgment variants. Fixture-presence assertions are not an application expected-error protocol. |
+| P26 | `bind-construction-and-yields-before-calls` | `test/taxon-judgments.test.ts:1–337` | violation | The earlier pending 1–315 scope now has a different report boundary. Whole-file syntax review found generator-body yields outside invocation arguments; the scope remains a fresh approval request. |
+| P27 | `space-control-flow-by-phase` | `test/taxon-judgments.test.ts:1–337` | inconclusive | Setup, request inspection, and returned-judgment checks are separated. Adjacent assertions inspect one request or result; the test crossing the range boundary was reviewed in full. |
+| P28 | `separate-fixed-shapes-from-runtime-collections` | `test/taxon-judgments.test.ts:338–675` | violation | Probability fixtures and finite judgment labels are fixed shapes; `Struct.assign` merges known overrides. The following test's fixed schema setup was inspected across the boundary. No runtime Record operations remain in this file. |
+| P29 | `space-control-flow-by-phase` | `test/taxon-judgments.test.ts:338–675` | inconclusive | Target-node and zero-name tests separate graph setup, request verification, response, and result checks. The following test's schema and fixture bindings are also separated. |
+| P30 | `separate-fixed-shapes-from-runtime-collections` | `test/taxon-judgments.test.ts:1013–1350` | violation | `scalarLayer` accepts only identity, containment, or record0; its computed field is a finite provider fixture, not an internal dictionary lookup. Other overrides use fixed fields. No runtime Record operations remain in this file. |
+| P31 | `space-control-flow-by-phase` | `test/taxon-judgments.test.ts:1013–1350` | inconclusive | Await/interrupt/exit assertions form one interruption sequence; exit/cause inspection is likewise cohesive. Classification guards, reads, and their assertions consume one request. |
+| P32 | `test-observable-behavior` | `test/taxon-judgments.test.ts:1013–1350` | violation | Tests assert actual missing-answer errors, interruption and call counts, defect causes, transmitted state/instructions/criteria, and returned membership/identity/containment judgments. The field loop uses a fixed nonempty list and is not the sole behavioral assertion. |
+| P33 | `separate-top-level-definitions` | `test/taxon-set.test.ts:1–407` | violation | ProviderAnswers, relationQuestion, operations, probability fixtures, relationProbabilities, and relationLayer have definition boundaries. Related constants form compact units as permitted by the trait. |
+| P34 | `space-control-flow-by-phase` | `test/taxon-set.test.ts:1222–1629` | violation | The identified gap between encoded-state verification and reading the question was added in `929566c8`. Other reviewed interruption/cause sequences are cohesive operations; no remaining missing phase boundary was identified. |
+
+Accepting these exact rows would resolve the current full report's outstanding review decisions. It would not suppress findings, alter a trait, authorize a protected-check bypass, mark the PR ready, merge, select a version, or publish a release. Earlier requests below remain as provenance; absence from this latest report is not an implicit acceptance.
+
+## Earlier pending requests
 
 These are proposals, **not accepted findings**. This section tracks explicit adjudication requests, not the complete violation backlog. Findings absent from this ledger are not implicitly accepted.
 
