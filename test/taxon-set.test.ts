@@ -470,13 +470,26 @@ it.effect(
           );
 
           const question = relationQuestion(decisions);
-          expect(Record.keys(question.criteria)).toEqual([
-            ...baseRelationLabels,
-            "multipleLeft0",
-            "multipleRight0",
-            "multipleRight1",
-            "multipleRight2",
-          ]);
+          const stringMatcher: unknown = expect.any(globalThis.String);
+          const rightNode3: unknown = expect.stringContaining("Right taxon node 3 ");
+          const rightNode1: unknown = expect.stringContaining("Right taxon node 1 ");
+          const rightNode5: unknown = expect.stringContaining("Right taxon node 5 ");
+
+          expect(question.criteria).toStrictEqual({
+            equal: stringMatcher,
+            properSubset: stringMatcher,
+            properSuperset: stringMatcher,
+            partialOverlap: stringMatcher,
+            disjoint: stringMatcher,
+            bothEmpty: stringMatcher,
+            leftEmpty: stringMatcher,
+            rightEmpty: stringMatcher,
+            undetermined: stringMatcher,
+            multipleLeft0: stringMatcher,
+            multipleRight0: rightNode3,
+            multipleRight1: rightNode1,
+            multipleRight2: rightNode5,
+          });
 
           const ExpectedCriteria = Schema.Struct({
             multipleRight0: Schema.String.check(Schema.isPattern(/Right taxon node 3 /u)),
@@ -492,9 +505,21 @@ it.effect(
             answers: {
               relation: ProviderAnswers.Classify({
                 label: "multipleRight2",
-                probabilities: Record.map(question.criteria, (_value, key) =>
-                  key === "multipleRight2" ? 1 : 0,
-                ),
+                probabilities: {
+                  equal: 0,
+                  properSubset: 0,
+                  properSuperset: 0,
+                  partialOverlap: 0,
+                  disjoint: 0,
+                  bothEmpty: 0,
+                  leftEmpty: 0,
+                  rightEmpty: 0,
+                  undetermined: 0,
+                  multipleLeft0: 0,
+                  multipleRight0: 0,
+                  multipleRight1: 0,
+                  multipleRight2: 1,
+                },
               }),
             },
             usage: { inputTokens: undefined, outputTokens: undefined },
@@ -562,14 +587,39 @@ it.effect("keeps a shared DAG compact with bounded source-name reads", () => {
         expect(state).toHaveProperty("nodes.12.record", { scientificName: "A" });
 
         const question = relationQuestion(decisions);
+        const stringMatcher: unknown = expect.any(globalThis.String);
+
+        expect(question.criteria).toStrictEqual({
+          equal: stringMatcher,
+          properSubset: stringMatcher,
+          properSuperset: stringMatcher,
+          partialOverlap: stringMatcher,
+          disjoint: stringMatcher,
+          bothEmpty: stringMatcher,
+          leftEmpty: stringMatcher,
+          rightEmpty: stringMatcher,
+          undetermined: stringMatcher,
+          multipleLeft0: stringMatcher,
+          multipleRight0: stringMatcher,
+        });
 
         return Effect.succeed({
           answers: {
             relation: ProviderAnswers.Classify({
               label: "equal",
-              probabilities: Record.map(question.criteria, (_value, key) =>
-                key === "equal" ? 1 : 0,
-              ),
+              probabilities: {
+                equal: 1,
+                properSubset: 0,
+                properSuperset: 0,
+                partialOverlap: 0,
+                disjoint: 0,
+                bothEmpty: 0,
+                leftEmpty: 0,
+                rightEmpty: 0,
+                undetermined: 0,
+                multipleLeft0: 0,
+                multipleRight0: 0,
+              },
             }),
           },
           usage: { inputTokens: undefined, outputTokens: undefined },
