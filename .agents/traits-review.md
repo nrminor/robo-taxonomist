@@ -81,7 +81,9 @@ The construction entries carry the existing approval after source comparison: th
 
 ## Final full review at `929566c8`
 
-The full PR review assessed **36 files and reported 54 findings in 24 files: 20 carried acceptances and 34 pending adjudications**. The pending set comprises nine construction findings and 25 other findings. All rows P01–P34 below are proposals, not maintainer decisions. Source and trait definitions are pinned to `929566c8`; this section does not approve future changes or general exceptions.
+The full PR review assessed **36 files and reported 54 findings in 24 files: 20 carried acceptances and 34 newly approved scoped resolutions, with zero unresolved findings**. The newly approved set comprises nine construction findings and 25 other findings. Source and trait definitions are pinned to `929566c8`; this section does not approve future changes or general exceptions. The raw model report still fails the CLI and CI check.
+
+The maintainer explicitly selected **“Approve P01–P34 (Recommended)”** in response to the revision-scoped adjudication question on December 4, 2026. The [approval record](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7421097596) identifies the [immutable request packet](https://github.com/nrminor/robo-taxonomist/blob/43c8351acec0/.agents/traits-review.md#pending-adjudication-packet). This approval resolves the individual findings below; it is not a trait amendment or blanket exemption.
 
 Full offline verification passed on `b2014f13`: 971 tests, 26 lint-rule test files, formatting, lint, types, Knip, consumer checks, and builds. The only source change in `929566c8` is one blank line; formatting passed again, and the full live report was rerun at that revision. Source review and syntax inspection support these proposals; they do not make the failing model check pass.
 
@@ -112,9 +114,9 @@ These 20 entries retain the original approval after comparison with the recorded
 | `test/taxon-set.test.ts` | 815–1221 |
 | `test/taxon-set.test.ts` | 1222–1629 |
 
-### Pending adjudication packet
+### Accepted adjudication packet
 
-Whole-file syntax review of the construction requests found no `new` or `yield` evaluated in invocation arguments; callback/generator bodies and chunk-crossing expressions were inspected separately. For the other traits, the table records why the observed code satisfies the specific rule. Approving code edits, retaining this ledger, or observing a finding disappear does not approve any row.
+Whole-file syntax review of the construction requests found no `new` or `yield` evaluated in invocation arguments; callback/generator bodies and chunk-crossing expressions were inspected separately. For the other traits, the table records why the observed code satisfies the specific rule. Every row P01–P34 is accepted only under the explicit approval above. The raw verdict column preserves the model result, not the adjudication outcome.
 
 | ID | Trait | Reported scope | Raw verdict | Source assessment |
 | --- | --- | --- | --- | --- |
@@ -153,11 +155,11 @@ Whole-file syntax review of the construction requests found no `new` or `yield` 
 | P33 | `separate-top-level-definitions` | `test/taxon-set.test.ts:1–407` | violation | ProviderAnswers, relationQuestion, operations, probability fixtures, relationProbabilities, and relationLayer have definition boundaries. Related constants form compact units as permitted by the trait. |
 | P34 | `space-control-flow-by-phase` | `test/taxon-set.test.ts:1222–1629` | violation | The identified gap between encoded-state verification and reading the question was added in `929566c8`. Other reviewed interruption/cause sequences are cohesive operations; no remaining missing phase boundary was identified. |
 
-Accepting these exact rows would resolve the current full report's outstanding review decisions. It would not suppress findings, alter a trait, authorize a protected-check bypass, mark the PR ready, merge, select a version, or publish a release. Earlier requests below remain as provenance; absence from this latest report is not an implicit acceptance.
+Acceptance of these exact rows resolves the current full report's outstanding review decisions. It does not suppress findings, alter a trait, authorize a protected-check bypass, mark the PR ready, merge, select a version, or publish a release. Earlier requests below remain as provenance; current approvals supersede overlapping requests only at the approved source revision, not retroactively. Absence from this latest report is not an implicit acceptance.
 
 ## Earlier pending requests
 
-These are proposals, **not accepted findings**. This section tracks explicit adjudication requests, not the complete violation backlog. Findings absent from this ledger are not implicitly accepted.
+These historical requests record their status when raised, not the current unresolved count. The accepted packet above resolves the overlapping current construction and panel-outcome scopes at `929566c8`. The earlier owning-guard finding is absent from that report and has no retroactive acceptance. Findings absent from this ledger are not implicitly accepted.
 
 | Source revision | Trait | File and reported range | Evidence and status |
 | --- | --- | --- | --- |
