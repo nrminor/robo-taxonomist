@@ -46,6 +46,33 @@ All ranges below refer to `d2980fc8`, not current line numbers. They preserve th
 
 At `16847a3a`, an [agent reconciliation](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7393259343) carried 29 of the then-reported construction findings under this approval after comparing relevant syntax and execution boundaries. That was not approval of additional scopes. Neither 35 nor 29 is a current repository-wide resolved count.
 
+### Current reconciliation at `414e418b`
+
+The full report contains **56 findings: 25 carried acceptances and 31 unresolved entries**. All 25 carried entries concern `bind-construction-and-yields-before-calls`; the unresolved entries are the five pending construction decisions below and 26 findings under other traits. The additional panel outcome proposal below is one of those 26, not a 57th finding.
+
+This is an agent comparison under the existing approval, not a new maintainer decision. Trait definitions are unchanged from `16847a3a`. Among the carried files, subsequent edits only added a blank line in classification and removed imports and a bound expected-value encoding in membership's reported scope. The membership replacement is a string literal: it introduces no invocation, construction, yield, or execution boundary. Other carried files are unchanged from that reconciliation. The source comparison against `d2980fc8` confirms the membership scope introduces no new construction behavior. No approval is inferred for other ranges in those files.
+
+| File | Carried ranges in the current report |
+| --- | --- |
+| `apps/cli/src/inputs.ts` | 1–252 |
+| `apps/cli/test/classification.test.ts` | 1–371; 372–743 |
+| `apps/cli/test/http-runtime.test.ts` | 1–245 |
+| `apps/cli/test/http.test.ts` | 1–278; 835–1113 |
+| `apps/cli/test/membership.test.ts` | 1–249 |
+| `apps/cli/test/ncbi-lookup.test.ts` | 1–334 |
+| `apps/demo/src/server/clef-model.ts` | 1–336 |
+| `apps/demo/test/credentials.test.ts` | 1–171 |
+| `apps/demo/test/fixture-fetch.ts` | 1–127 |
+| `apps/demo/test/live-classify.test.ts` | 1–392 |
+| `apps/demo/test/route.test.ts` | 1–362; 363–725 |
+| `src/TaxonLookupLayers/NcbiDump.ts` | 1–366 |
+| `test/classify-records.test.ts` | 689–918 |
+| `test/collection-membership.test.ts` | 898–1197; 1497–1796; 2096–2395 |
+| `test/taxon-judgments.test.ts` | 316–630; 631–945; 946–1260 |
+| `test/taxon-set.test.ts` | 361–720; 721–1080; 1081–1441 |
+
+The five pending construction scopes still appear in this report. Their files are unchanged since the respective assessments below. Previously accepted scopes absent from the latest report do not contribute to the carried count.
+
 ## Pending decisions
 
 These are proposals, **not accepted findings**. This section tracks explicit adjudication requests, not the complete violation backlog. Findings absent from this ledger are not implicitly accepted.
@@ -57,6 +84,7 @@ These are proposals, **not accepted findings**. This section tracks explicit adj
 | `16847a3a` | `bind-construction-and-yields-before-calls` | `apps/cli/test/http-runtime.test.ts:246–490` | [Source assessment](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7393259343): generator-body yields and a constructor used as a receiver. Approval requested but not recorded. |
 | `16847a3a` | `bind-construction-and-yields-before-calls` | `test/collection-membership.test.ts:300–598` | [Source assessment](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7393259343): generator-body yields, including the expression crossing the reported range boundary. Approval requested but not recorded. |
 | `16847a3a` | `bind-construction-and-yields-before-calls` | `test/taxon-judgments.test.ts:1–315` | [Source assessment](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7393259343): generator-body yields, no `new`. Approval requested but not recorded. |
+| `414e418b` | `represent-outcomes-as-algebraic-values` | `apps/demo/test/panel-results.test.ts:299–597` | Agent assessment: lookup unwraps at 299–309 and 324–333 assert fixture presence; failure inspections at 495–496 and 535–536 are assertions. Simulated provider failures at 487 and 530 retain `Effect.fail`. Deferred completion uses a void value, not a sentinel protocol. Proposed false positive; no maintainer approval recorded. |
 
 ## Maintaining this ledger
 
