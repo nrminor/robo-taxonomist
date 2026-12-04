@@ -30,6 +30,8 @@ The unattended review uses the same stored traits as the standard Traits MCP ser
 
 The Traits review gate requires zero unresolved findings. Fix violations and investigate inconclusive results. A maintainer may resolve a specific false positive in the PR review by recording the source revision, file and location, trait, evidence, and explicit approval. General approval of this policy does not resolve any finding. Changes relevant to the finding or trait invalidate that resolution and require review again.
 
+Before revisiting reported findings, consult the [Traits review decision ledger](.agents/traits-review.md) for revision-specific accepted findings and pending decisions. Keep it updated with approval references and reassessment evidence; it does not suppress findings or change the gate.
+
 The CLI and `traits-review` status still fail when any finding is reported, even if a maintainer resolves it; approval does not make the check green. If branch protection requires that status, a maintainer with an authorized GitHub bypass must use it for that PR after confirming every finding is resolved and the other required checks pass. If no bypass is available, the PR remains blocked. Operational errors are not findings and must be fixed and the review rerun; they cannot be resolved as false positives.
 
 Most operations in this library require internet access as well as access to a live decision model. Wire it up in an Effect `DecisionModel` layer, as demonstrated below.
