@@ -26,12 +26,12 @@ import {
   TaxonSet,
   TaxonSetRelationJudgment,
 } from "../src/index.ts";
-import { Difference, Union, taxonSetSchema } from "../src/schemas.ts";
+import { taxonSetSchema } from "../src/schemas.ts";
 import * as TestJson from "./Json.ts";
 
 const ProviderAnswers = Data.taggedEnum<DecisionModel.ProviderClassifyAnswer>();
 
-function relationQuestion(decisions: Readonly<Record<string, Decision.Any>>) {
+function relationQuestion(decisions: Readonly<globalThis.Record<string, Decision.Any>>) {
   const question = Option.getOrThrow(Record.get(decisions, "relation"));
 
   if (!Predicate.isTagged(question, "Classify")) throw new Error("Expected classification");
@@ -63,7 +63,7 @@ it("constructs one union retaining operand order, repetitions and supplied subtr
   const nested = TaxonSet.union(oak, beech);
   const none = TaxonSet.empty();
   const result = TaxonSet.unionAll([nested, oak, none, oak]);
-  assert(result instanceof Union);
+  assert(taxonSetSchema.guards.Union(result));
   expect(result.operands).toHaveLength(4);
   expect(result.operands[0]).toBe(nested);
   expect(result.operands[1]).toBe(oak);
@@ -82,7 +82,7 @@ it("captures a collection without retaining its mutable operand array", () => {
   inputs.push(oak);
   expect(first).not.toBe(second);
 
-  if (!Predicate.isTagged(first, "Union") || !Predicate.isTagged(second, "Union"))
+  if (!taxonSetSchema.guards.Union(first) || !taxonSetSchema.guards.Union(second))
     throw new Error("Expected unions");
   expect(first.operands).not.toBe(second.operands);
   expect(first.operands).toHaveLength(2);
@@ -106,7 +106,7 @@ it("consumes an iterable once while retaining repeated occurrences", () => {
 
   const result = TaxonSet.unionAll(inputs);
   expect(iterations).toBe(1);
-  assert(result instanceof Union);
+  assert(taxonSetSchema.guards.Union(result));
   expect(result.operands).toEqual([oak, beech, oak]);
 });
 
@@ -130,14 +130,14 @@ it("preserves syntax with fresh parents and shared readonly children", () => {
   const second = TaxonSet.union(oak, beech);
   expect(first).not.toBe(second);
 
-  assert(first instanceof Union);
-  assert(second instanceof Union);
+  assert(taxonSetSchema.guards.Union(first));
+  assert(taxonSetSchema.guards.Union(second));
   expect(first.operands).not.toBe(second.operands);
   expect(first.operands[0]).toBe(oak);
   expect(first.operands[1]).toBe(beech);
   const remaining = TaxonSet.difference(first, oak);
 
-  if (!Predicate.isTagged(remaining, "Difference")) throw new Error("Expected difference");
+  if (!taxonSetSchema.guards.Difference(remaining)) throw new Error("Expected difference");
   expect(remaining.left).toBe(first);
   expect(remaining.right).toBe(oak);
   expect(first.operands).toEqual([oak, beech]);
@@ -153,8 +153,8 @@ it("preserves literal Empty and derived syntax without normalization", () => {
   const another = TaxonSet.intersection(a, none);
 
   if (
-    !Predicate.isTagged(intersection, "Intersection") ||
-    !Predicate.isTagged(another, "Intersection")
+    !taxonSetSchema.guards.Intersection(intersection) ||
+    !taxonSetSchema.guards.Intersection(another)
   )
     throw new Error("Expected intersections");
   expect(intersection.operands).toEqual([a, none]);
@@ -163,29 +163,29 @@ it("preserves literal Empty and derived syntax without normalization", () => {
   expect(intersection.operands).not.toBe(another.operands);
   expect(intersection).not.toBe(another);
   const complement = TaxonSet.complement(a, b);
-  assert(complement instanceof Difference);
+  assert(taxonSetSchema.guards.Difference(complement));
   expect(complement.left).toBe(b);
   expect(complement.right).toBe(a);
   const symmetric = TaxonSet.symmetricDifference(a, b);
-  assert(symmetric instanceof Union);
+  assert(taxonSetSchema.guards.Union(symmetric));
   expect(symmetric.operands).toHaveLength(2);
   const [leftOnly, rightOnly] = symmetric.operands;
-  assert(leftOnly instanceof Difference);
-  assert(rightOnly instanceof Difference);
+  assert(taxonSetSchema.guards.Difference(leftOnly));
+  assert(taxonSetSchema.guards.Difference(rightOnly));
   expect(leftOnly.left).toBe(a);
   expect(leftOnly.right).toBe(b);
   expect(rightOnly.left).toBe(b);
   expect(rightOnly.right).toBe(a);
 
   const selfDifference = TaxonSet.difference(a, a);
-  assert(selfDifference instanceof Difference);
+  assert(taxonSetSchema.guards.Difference(selfDifference));
   expect(selfDifference.left).toBe(a);
   expect(selfDifference.right).toBe(a);
 
   const inner = TaxonSet.union(a, b);
   const nested = TaxonSet.union(inner, a);
-  assert(nested instanceof Union);
-  assert(inner instanceof Union);
+  assert(taxonSetSchema.guards.Union(nested));
+  assert(taxonSetSchema.guards.Union(inner));
   expect(inner.operands).toEqual([a, b]);
   expect(nested.operands).toHaveLength(2);
   expect(nested.operands[0]).toBe(inner);
@@ -214,8 +214,8 @@ const baseRelationLabels = [
 ] as const;
 
 function relationProbabilities(
-  probabilities: Readonly<Record<string, number>>,
-  diagnoses: Readonly<Record<string, number>> = { multipleLeft0: 0, multipleRight0: 0 },
+  probabilities: Readonly<globalThis.Record<string, number>>,
+  diagnoses: Readonly<globalThis.Record<string, number>> = { multipleLeft0: 0, multipleRight0: 0 },
 ) {
   return {
     equal: 0,
