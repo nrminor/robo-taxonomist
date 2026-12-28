@@ -1,6 +1,6 @@
 # Traits review decisions
 
-This is the maintainer-approved finding ledger for [PR #31](https://github.com/nrminor/robo-taxonomist/pull/31), not a second policy store or a suppression file. Trait definitions remain in `traits/`. The reviewer does not read this ledger; reported findings still fail the CLI and CI check.
+This ledger records the maintainer's decisions for [PR #31](https://github.com/nrminor/robo-taxonomist/pull/31) and subsequent reassessments. It is not a second policy store or a suppression file. Trait definitions remain in `traits/`. The reviewer does not read this ledger; reported findings still fail the CLI and CI check.
 
 Before revisiting a finding, look for an accepted entry with the same trait and source scope. Under the README's existing invalidation rule, compare the current source and trait with the recorded revision. Reuse an acceptance only when the relevant expressions, execution boundaries, and requirement remain unchanged; record the comparison when carrying it forward. A line-number shift alone does not invalidate an acceptance. A relevant change requires reassessment; newly reported scopes are not covered by an earlier full-file inspection alone.
 
@@ -170,6 +170,29 @@ These historical requests record their status when raised, not the current unres
 | `16847a3a` | `bind-construction-and-yields-before-calls` | `test/taxon-judgments.test.ts:1–315` | [Source assessment](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7393259343): generator-body yields, no `new`. Approval requested but not recorded. |
 | `414e418b` | `represent-outcomes-as-algebraic-values` | `apps/demo/test/panel-results.test.ts:299–597` | Agent assessment: lookup unwraps at 299–309 and 324–333 assert fixture presence; failure inspections at 495–496 and 535–536 are assertions. Simulated provider failures at 487 and 530 retain `Effect.fail`. Deferred completion uses a void value, not a sentinel protocol. Proposed false positive; no maintainer approval recorded. |
 | `f5f3dbc1` | `prefer-owning-variant-guards` | `test/taxon-set.test.ts:1–372` | Agent assessment after approved replacements: TaxonSet checks use owning schema guards; `Decision.Classify` uses the permitted `Predicate.isTagged` fallback because no owning guard is supplied. Generic throws fail test assertions, as expressly permitted. No remaining violation identified. Approval of the source changes is not acceptance of this reported finding; maintainer adjudication remains pending. |
+
+## Membership assessment at `63976a13`
+
+The review of `62038fe3..63976a13` covered seven TypeScript files and exited 1: **13 violations and two inconclusive findings**. Source and traits are pinned to `63976a13`. These are agent assessments, not new approvals. The two inconclusive findings are marked below; all others are reported violations.
+
+| ID | Trait | Reported scope | Reassessment |
+| --- | --- | --- | --- |
+| M01 | `document-exports-in-project-style` | `src/index.ts:1–106` | The new group and its declarations have JSDoc and `@since 0.9.0`. The other groups have documentation at their declarations or re-exports. A second reviewer checked the new documentation and example. |
+| M02 | `prefer-direct-types` | `src/taxonomy/Membership.ts:1–388` | The prepared target, batch and answer have named types. `WithTarget` preserves the caller's record only on the judgment carrying a taxon. The mapped criteria type checks the exact decision labels. |
+| M03 | `separate-fixed-shapes-from-runtime-collections` | `src/taxonomy/Membership.ts:1–388` | Decision requires keyed criteria and questions. Assignments use generated numeric suffixes. `Struct.get` reads the corresponding required fields on validated answers and probabilities. Records, answers and target nodes stay ordered. Review whether these reads fit the external contract boundary. |
+| M04 | `prefer-effect-array-helpers` | `src/taxonomy/MembershipPartition.ts:1–246` | Assessment uses Effect array operations. The existing loops at 241–265 populate five mutable buckets in one pass over paired batches. |
+| M05 | `bind-construction-and-yields-before-calls` | `src/taxonomy/MembershipPartition.ts:247–492` | Constructors are returned directly. The partition and grouping generators bind the yielded results before consuming them. |
+| M06 | `make-tracked-files-earn-their-place` | `src/taxonomy/MembershipQuantifiers.ts:1–415` | Inconclusive. This existing module owns grouped support and short-circuiting. Only its projection of batch answers changed. |
+| M07–M13 | `bind-construction-and-yields-before-calls` | `test/collection-membership.test.ts:340–678; 679–1017; 1018–1357; 1358–1696; 1697–2035; 2036–2374; 2375–2714` | Whole-file syntax inspection found no `new` or `yield` evaluated in arguments, including across range boundaries. The 192 yields execute in generators and the seven constructors are bound or thrown. See the scope comparison below. |
+| M14 | `space-control-flow-by-phase` | `test/collection-membership.test.ts:1018–1357` | Inconclusive. The tests now separate initial observations, release of blocked calls, and result checks. The consecutive deferred releases and waits impose a single completion order. |
+| M15 | `name-effect-schema-field-types` | `test/fixtures/consumer/contracts.ts:571–760` | This unchanged section tests the types consumers actually receive. Comparing projected fields to independent expectations detects a wrong field type; substituting the expected schema for both sides would not. |
+
+For M10, M12 and M13, the corresponding earlier lines are `1060–1396`, `1726–2062` and `2063–2395` in `test/collection-membership.test.ts` at `d2980fc8`. They fall within the [approved construction ranges](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7392997979). The trait is unchanged. Qualifying `ProviderAnswers.Classify`, adding blank lines and adding the invalid assessment call at 2045 did not change any constructor, yield or enclosing execution boundary. This comparison does not cover M07–M09 or M11, which include new yields or previously uncovered lines.
+
+Earlier local reviews also failed. These scopes remain recorded separately; absence in a later report is not approval.
+
+- `362ee851` (18): M01 at 1–104; M02–M03 plus construction binding and export documentation in `Membership.ts` at 1–366; M04 plus direct types at 1–244; M05 at 245–489; M06 unchanged; test construction binding at 1–335 and each 335-line range from 671 through 2680; inconclusive test spacing at 1006–1340; M15 at 570–759. The revision used computed return types and `Record.get`. The revised code names the types, reads validated decision fields directly and documents the judgment schema and type separately.
+- `0a5e3b4d` (16): M01–M06 and M15 unchanged; test construction binding in each 337-line range from 675 through 2696; test spacing at 1012–1348, 1349–1685 (inconclusive) and 2360–2696. Only blank lines changed afterwards, separating coordination, interruption, independent assertions and rerun setup.
 
 ## Maintaining this ledger
 
