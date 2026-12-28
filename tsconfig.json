@@ -109,6 +109,7 @@
             "include": [
               "src/taxonomy/Classification.ts",
               "src/taxonomy/Membership.ts",
+              "src/taxonomy/MembershipAssessment.ts",
               "src/taxonomy/MembershipPartition.ts",
               "src/taxonomy/MembershipQuantifiers.ts",
               "src/taxonomy/RankComparison.ts",

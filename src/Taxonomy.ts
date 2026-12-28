@@ -43,19 +43,17 @@ export {
   taxonWithin,
 } from "./taxonomy/ScalarJudgments.ts";
 
-/** Judge whether a record belongs to a taxon or set. */
+/** Judge membership against a scientific name, taxon record, or set expression. */
 export { TaxonMembershipJudgment, recordBelongsTo } from "./taxonomy/Membership.ts";
-
-/** Inspect the evidence behind an individual membership judgment. */
-export { MembershipEvidence } from "./taxonomy/Membership.ts";
 
 /** Assess each input occurrence and retain the model calls shared across records. */
 export {
+  MembershipEvidence,
   type MembershipAssessment,
   type MembershipResult,
   type ModelCall,
   assessMembership,
-} from "./taxonomy/MembershipPartition.ts";
+} from "./taxonomy/MembershipAssessment.ts";
 
 /** Classify and rank records against a panel, retaining model judgments and scores. */
 export { TaxonMatchJudgment, TaxonMatch, classifyRecords } from "./taxonomy/Classification.ts";

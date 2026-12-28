@@ -2,6 +2,7 @@ import * as Decision from "effect/ai/Decision";
 import * as DecisionModel from "effect/ai/DecisionModel";
 import * as Array from "effect/Array";
 import * as Effect from "effect/Effect";
+import * as Iterable from "effect/Iterable";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
@@ -16,11 +17,17 @@ import {
   Taxon,
   TaxonomyHint,
   taxonSetSchema,
+  type CollectionOptions,
   type JudgmentOptions,
 } from "../schemas.ts";
 import * as TaxonSetGraph from "../TaxonSetGraph.ts";
 import * as TaxonomyHints from "../TaxonomyHints.ts";
-import { describeRecord, recordInputSchema, type RecordInput } from "./RecordInput.ts";
+import {
+  defaultCollectionExecution,
+  describeRecord,
+  recordInputSchema,
+  type RecordInput,
+} from "./RecordInput.ts";
 
 /**
  * Describe a membership judgment and any target requiring clarification.
@@ -54,16 +61,26 @@ export type TaxonMembershipJudgment<T extends TaxonomicRecord = TaxonomicRecord>
 >;
 
 /** Target accepted by record and collection membership operations. */
-export type MembershipTarget<T extends TaxonomicRecord = TaxonomicRecord> =
-  | TaxonName
-  | T
-  | TaxonSet<T>;
+export type Target<T extends TaxonomicRecord = TaxonomicRecord> = TaxonName | T | TaxonSet<T>;
 
-type Named = { readonly scientificName: TaxonName };
+/** The record created when a caller supplies only a scientific name. */
+type ScientificNameRecord = { readonly scientificName: TaxonName };
+
+/** The record type carried by the target. A bare name becomes a record with a scientificName field. */
+export type RecordOfTarget<T extends Target> = T extends TaxonName
+  ? ScientificNameRecord
+  : T extends TaxonSet<never>
+    ? never
+    : T extends TaxonSet<infer R>
+      ? R
+      : T;
 
 const batchRecordsSchema = Schema.NonEmptyArray(recordInputSchema);
 
 const targetClarificationLabel = Schema.TemplateLiteral(["multipleTarget", Schema.Natural]);
+
+const clarificationLabel = (index: number): typeof targetClarificationLabel.Type =>
+  `multipleTarget${index}`;
 
 const membershipLabel = Schema.Union([
   Schema.Literals(["member", "notMember", "mixed", "undetermined"]),
@@ -74,9 +91,12 @@ type MembershipLabel = typeof membershipLabel.Type;
 
 type MembershipCriteria = { [label in MembershipLabel]: string };
 
-const questionId = Schema.TemplateLiteral(["record", Schema.Natural]);
+/** Question identifiers are local to a single decision request. */
+export const questionIdSchema = Schema.TemplateLiteral(["record", Schema.Natural]);
 
-type MembershipDecisions = { [id: typeof questionId.Type]: Decision.Classify<MembershipLabel> };
+type MembershipDecisions = {
+  [id: typeof questionIdSchema.Type]: Decision.Classify<MembershipLabel>;
+};
 
 type PreparedMembershipTarget<T extends TaxonomicRecord = TaxonomicRecord> = {
   readonly input: typeof TaxonSetGraph.membershipTargetSchema.Encoded;
@@ -84,58 +104,33 @@ type PreparedMembershipTarget<T extends TaxonomicRecord = TaxonomicRecord> = {
   readonly criteria: MembershipCriteria;
 };
 
-const membershipAnswer = Schema.Struct({
+/** The validated answer shape shared by membership decisions and evidence. */
+export const answerSchema = Schema.Struct({
   label: membershipLabel,
   probabilities: Schema.Record(membershipLabel, AcceptancePolicy.UnitInterval),
   confidence: Schema.optional(AcceptancePolicy.UnitInterval),
 });
 
 /** Model answer for one record in a membership batch. */
-export type MembershipAnswer = typeof membershipAnswer.Type;
-
-/**
- * Distinguish a model answer from a judgment about a literal empty target.
- * In a result from assessMembership, callIndex is the zero-based index into result.calls.
- * The questionId identifies the question within that call, not across calls.
- * The schema checks the answer shape and score bounds. DecisionModel also checks
- * the selected label and probability distribution against the offered choices.
- *
- * @category schemas
- * @since 0.9.0
- */
-export const MembershipEvidence = Schema.TaggedUnion({
-  Model: {
-    callIndex: Schema.Natural,
-    questionId,
-    answer: membershipAnswer,
-  },
-  EmptyTarget: {},
-});
-
-/**
- * The evidence for one membership judgment.
- * @category models
- * @since 0.9.0
- */
-export type MembershipEvidence = typeof MembershipEvidence.Type;
+type MembershipAnswer = typeof answerSchema.Type;
 
 /** Use the same batch-local question ID when asking, reading and reporting an answer. */
-export const membershipQuestionId = (index: number): typeof questionId.Type => `record${index}`;
+export const questionId = (index: number): typeof questionIdSchema.Type => `record${index}`;
 
 const isTaxonSet = <T extends TaxonomicRecord>(target: T | TaxonSet<T>): target is TaxonSet<T> =>
   Schema.is(taxonSetSchema)(target);
 
 /** Prepare a membership target and preserve its original taxon references. */
-export const prepareMembershipTarget = Effect.fnUntraced(function* <T extends TaxonomicRecord>(
-  target: MembershipTarget<T>,
-): Effect.fn.Return<PreparedMembershipTarget<T | Named>, Errors.TaxonomyError> {
+export const prepareTarget = Effect.fnUntraced(function* <T extends TaxonomicRecord>(
+  target: Target<T>,
+): Effect.fn.Return<PreparedMembershipTarget<T | ScientificNameRecord>, Errors.TaxonomyError> {
   if (!Predicate.isString(target) && !isTaxonSet(target)) {
     yield* Schema.encodeEffect(TaxonomicRecord)(target).pipe(
       Effect.mapError(Errors.InvalidInput.from),
     );
   }
 
-  let expression: TaxonSet<T | Named>;
+  let expression: TaxonSet<T | ScientificNameRecord>;
 
   if (Predicate.isString(target)) {
     const scientificName = yield* Schema.decodeEffect(TaxonName)(target).pipe(
@@ -147,7 +142,9 @@ export const prepareMembershipTarget = Effect.fnUntraced(function* <T extends Ta
     expression = isTaxonSet(target) ? target : new Taxon({ record: target });
   }
 
-  const compiled = yield* TaxonSetGraph.compile<"target", T | Named>({ target: expression });
+  const compiled = yield* TaxonSetGraph.compile<"target", T | ScientificNameRecord>({
+    target: expression,
+  });
 
   const targetTaxa = compiled.taxa.target;
 
@@ -165,7 +162,7 @@ export const prepareMembershipTarget = Effect.fnUntraced(function* <T extends Ta
 
   for (const [index, taxon] of targetTaxa.entries()) {
     const nodeId = Option.fromUndefinedOr(compiled.nodeIds.get(taxon)).pipe(Option.getOrThrow);
-    criteria[`multipleTarget${index}`] =
+    criteria[clarificationLabel(index)] =
       `Target taxon node ${nodeId} identifies multiple entities and needs clarification.`;
   }
 
@@ -183,7 +180,7 @@ const makeMembershipBatchQuestion = Effect.fnUntraced(function* (
   const decisions: MembershipDecisions = {};
 
   for (const [index, record] of encoded.entries()) {
-    decisions[membershipQuestionId(index)] = Decision.classify({
+    decisions[questionId(index)] = Decision.classify({
       instructions:
         "Classify all subjects described by this record against the complete target.\n" +
         `${TaxonSetGraph.instructions} Root is target.\n` +
@@ -198,96 +195,107 @@ const makeMembershipBatchQuestion = Effect.fnUntraced(function* (
   });
 });
 
-const isTargetClarificationLabel = Schema.is(targetClarificationLabel);
+type ClarificationRanking<T extends TaxonomicRecord> = {
+  readonly maybeLeader: Option.Option<{
+    readonly label: typeof targetClarificationLabel.Type;
+    readonly target: Taxon<T>;
+  }>;
+  readonly leadingSupport: number;
+  readonly runnerUpSupport: number;
+};
 
-/** Interpret a membership answer under the selected acceptance policy. */
-export const interpretMembership = <T extends TaxonomicRecord>(
+/** Support for the four fixed choices and the two strongest clarification scores. */
+export type Support<T extends TaxonomicRecord> = {
+  readonly selectedLabel: MembershipLabel;
+  readonly member: number;
+  readonly notMember: number;
+  readonly mixed: number;
+  readonly undetermined: number;
+  readonly clarifications: ClarificationRanking<T>;
+};
+
+/**
+ * Read only the choices offered for this target. DecisionModel has validated each score.
+ * A tie must keep the same score in both places so it cannot pass a zero margin.
+ */
+export const readSupport = <T extends TaxonomicRecord>(
   answer: MembershipAnswer,
   targetTaxa: readonly Taxon<T>[],
-  policy: AcceptancePolicy.AcceptancePolicy,
-): TaxonMembershipJudgment<T> => {
-  const clarificationCompetitorSupport = Array.reduce(targetTaxa, 0, (highest, _taxon, index) => {
-    const label = `multipleTarget${index}` as const;
+): Support<T> => {
+  const initial: ClarificationRanking<T> = {
+    maybeLeader: Option.none(),
+    leadingSupport: 0,
+    runnerUpSupport: 0,
+  };
 
-    if (label === answer.label) return highest;
+  const clarifications = Array.reduce(targetTaxa, initial, (ranking, target, index) => {
+    const label = clarificationLabel(index);
     const support = Struct.get(answer.probabilities, label);
 
-    return Math.max(highest, support);
+    if (support > ranking.leadingSupport) {
+      return {
+        maybeLeader: Option.some({ label, target }),
+        leadingSupport: support,
+        runnerUpSupport: ranking.leadingSupport,
+      };
+    }
+
+    return support > ranking.runnerUpSupport ? { ...ranking, runnerUpSupport: support } : ranking;
   });
 
-  return Match.value(answer).pipe(
-    Match.when({ label: "member" }, ({ probabilities: p }) => {
-      const support = p.member;
+  const { member, notMember, mixed, undetermined } = answer.probabilities;
 
-      const competitorSupport = Math.max(
-        p.notMember,
-        p.mixed,
-        p.undetermined,
-        clarificationCompetitorSupport,
-      );
+  return { selectedLabel: answer.label, member, notMember, mixed, undetermined, clarifications };
+};
 
-      const accepted = AcceptancePolicy.accepts(support, competitorSupport, policy);
+const isTargetClarificationLabel = Schema.is(targetClarificationLabel);
 
-      return accepted
-        ? TaxonMembershipJudgment.cases.Member.make({})
-        : TaxonMembershipJudgment.cases.Undetermined.make({});
+const interpretMembership = <T extends TaxonomicRecord>(
+  support: Support<T>,
+  policy: AcceptancePolicy.AcceptancePolicy,
+): TaxonMembershipJudgment<T> => {
+  const { member, notMember, mixed, undetermined, clarifications } = support;
+  const { maybeLeader, leadingSupport, runnerUpSupport } = clarifications;
+  const unresolvedSupport = Math.max(undetermined, leadingSupport);
+  const judgments = TaxonMembershipJudgment.cases;
+
+  return Match.value(support.selectedLabel).pipe(
+    Match.when("member", () => {
+      const competitor = Math.max(notMember, mixed, unresolvedSupport);
+
+      return AcceptancePolicy.accepts(member, competitor, policy)
+        ? judgments.Member.make({})
+        : judgments.Undetermined.make({});
     }),
-    Match.when({ label: "notMember" }, ({ probabilities: p }) => {
-      const support = p.notMember;
+    Match.when("notMember", () => {
+      const competitor = Math.max(member, mixed, unresolvedSupport);
 
-      const competitorSupport = Math.max(
-        p.member,
-        p.mixed,
-        p.undetermined,
-        clarificationCompetitorSupport,
-      );
-
-      const accepted = AcceptancePolicy.accepts(support, competitorSupport, policy);
-
-      return accepted
-        ? TaxonMembershipJudgment.cases.NotMember.make({})
-        : TaxonMembershipJudgment.cases.Undetermined.make({});
+      return AcceptancePolicy.accepts(notMember, competitor, policy)
+        ? judgments.NotMember.make({})
+        : judgments.Undetermined.make({});
     }),
-    Match.when({ label: "mixed" }, ({ probabilities: p }) => {
-      const support = p.mixed;
+    Match.when("mixed", () => {
+      const competitor = Math.max(member, notMember, unresolvedSupport);
 
-      const competitorSupport = Math.max(
-        p.member,
-        p.notMember,
-        p.undetermined,
-        clarificationCompetitorSupport,
-      );
-
-      const accepted = AcceptancePolicy.accepts(support, competitorSupport, policy);
-
-      return accepted
-        ? TaxonMembershipJudgment.cases.MixedMembership.make({})
-        : TaxonMembershipJudgment.cases.Undetermined.make({});
+      return AcceptancePolicy.accepts(mixed, competitor, policy)
+        ? judgments.MixedMembership.make({})
+        : judgments.Undetermined.make({});
     }),
-    Match.when({ label: "undetermined" }, () =>
-      TaxonMembershipJudgment.cases.Undetermined.make({}),
-    ),
-    Match.when({ label: isTargetClarificationLabel }, ({ label, probabilities: p }) => {
-      const support = Struct.get(p, label);
+    Match.when("undetermined", () => judgments.Undetermined.make({})),
+    Match.when(isTargetClarificationLabel, (label) => {
+      // A record judgment may reject the selected answer, never substitute the leader.
+      if (Option.isNone(maybeLeader) || maybeLeader.value.label !== label) {
+        return judgments.Undetermined.make({});
+      }
 
-      const competitorSupport = Math.max(
-        p.member,
-        p.notMember,
-        p.mixed,
-        p.undetermined,
-        clarificationCompetitorSupport,
-      );
+      const competitor = Math.max(member, notMember, mixed, undetermined, runnerUpSupport);
 
-      const accepted = AcceptancePolicy.accepts(support, competitorSupport, policy);
+      if (!AcceptancePolicy.accepts(leadingSupport, competitor, policy)) {
+        return judgments.Undetermined.make({});
+      }
 
-      if (!accepted) return TaxonMembershipJudgment.cases.Undetermined.make({});
-
-      const target = Array.findFirst(
-        targetTaxa,
-        (_taxon, index) => label === `multipleTarget${index}`,
-      ).pipe(Option.getOrThrow);
-
-      const judgment = TaxonMembershipJudgment.cases.MultipleTaxaInTarget.make({ target });
+      const { target } = maybeLeader.value;
+      const judgment = judgments.MultipleTaxaInTarget.make({ target });
 
       return { ...judgment, target };
     }),
@@ -296,18 +304,18 @@ export const interpretMembership = <T extends TaxonomicRecord>(
 };
 
 /** Keep the validated response with the records and corresponding answers in input order. */
-export type MembershipBatch<R extends RecordInput> = {
+type AnsweredMembershipBatch<R extends RecordInput> = {
   readonly records: Array.NonEmptyReadonlyArray<R>;
   readonly answers: Array.NonEmptyReadonlyArray<MembershipAnswer>;
   readonly response: DecisionModel.DecideResponse<MembershipDecisions>;
 };
 
 /** Send one membership batch and pair the response with its answers in record order. */
-export const decideMembershipBatch = Effect.fnUntraced(function* <R extends RecordInput>(
+export const decideBatch = Effect.fnUntraced(function* <R extends RecordInput>(
   records: Array.NonEmptyReadonlyArray<R>,
   prepared: PreparedMembershipTarget,
   hints: ReadonlyArray<TaxonomyHint>,
-): Effect.fn.Return<MembershipBatch<R>, Errors.TaxonomyError, DecisionModel.DecisionModel> {
+): Effect.fn.Return<AnsweredMembershipBatch<R>, Errors.TaxonomyError, DecisionModel.DecisionModel> {
   const definition = yield* makeMembershipBatchQuestion(records, prepared);
 
   const input = Array.match(hints, {
@@ -323,10 +331,55 @@ export const decideMembershipBatch = Effect.fnUntraced(function* <R extends Reco
 
   // DecisionModel.decide requires an answer for every question in the definition.
   const answers = Array.map(records, (_record, index) =>
-    Struct.get(response.answers, membershipQuestionId(index)),
+    Struct.get(response.answers, questionId(index)),
   );
 
   return { records, answers, response };
+});
+
+type MembershipScan<R extends RecordInput> = {
+  readonly batches: readonly Array.NonEmptyReadonlyArray<R>[];
+  readonly targetTaxa: readonly Taxon[];
+  readonly interpretAnswer: (answer: MembershipAnswer) => TaxonMembershipJudgment;
+  readonly collectBatches: <B>(
+    project: (batch: AnsweredMembershipBatch<R>, index: number) => B,
+  ) => Effect.Effect<B[], Errors.TaxonomyError, DecisionModel.DecisionModel>;
+};
+
+/**
+ * Prepare a scan over every batch. Each caller picks what to keep from a batch
+ * before collecting the results, so partitions need not retain model answers.
+ */
+export const prepareScan = Effect.fnUntraced(function* <A extends RecordInput>(
+  records: readonly A[],
+  target: Target,
+  options: CollectionOptions,
+): Effect.fn.Return<MembershipScan<A>, Errors.TaxonomyError> {
+  const hints = yield* TaxonomyHints.snapshot(options.hints);
+  const execution = options.execution ?? defaultCollectionExecution;
+
+  const batches = Array.fromIterable(
+    Iterable.filter(Iterable.chunksOf(records, execution.batchSize), Array.isArrayNonEmpty),
+  );
+
+  const prepared = yield* prepareTarget(target);
+  const policy = options.policy ?? AcceptancePolicy.defaultPolicy;
+
+  const interpretAnswer = (answer: MembershipAnswer) => {
+    const support = readSupport(answer, prepared.targetTaxa);
+
+    return interpretMembership(support, policy);
+  };
+
+  const collectBatches = <B>(project: (batch: AnsweredMembershipBatch<A>, index: number) => B) =>
+    Effect.forEach(
+      batches,
+      (batch, index) =>
+        decideBatch(batch, prepared, hints).pipe(Effect.map((result) => project(result, index))),
+      { concurrency: execution.concurrency },
+    );
+
+  return { batches, targetTaxa: prepared.targetTaxa, interpretAnswer, collectBatches };
 });
 
 /**
@@ -351,21 +404,25 @@ export function recordBelongsTo(
   record: RecordInput,
   target: TaxonName,
   options?: JudgmentOptions,
-): Effect.Effect<TaxonMembershipJudgment<Named>, Errors.TaxonomyError, DecisionModel.DecisionModel>;
+): Effect.Effect<
+  TaxonMembershipJudgment<ScientificNameRecord>,
+  Errors.TaxonomyError,
+  DecisionModel.DecisionModel
+>;
 
 export function recordBelongsTo<T extends TaxonomicRecord = TaxonomicRecord>(
   record: RecordInput,
-  target: MembershipTarget<T>,
+  target: Target<T>,
   options?: JudgmentOptions,
 ): Effect.Effect<
-  TaxonMembershipJudgment<T | Named>,
+  TaxonMembershipJudgment<T | ScientificNameRecord>,
   Errors.TaxonomyError,
   DecisionModel.DecisionModel
 >;
 
 export function recordBelongsTo(
   record: RecordInput,
-  target: MembershipTarget,
+  target: Target,
   options?: JudgmentOptions,
 ): Effect.Effect<TaxonMembershipJudgment, Errors.TaxonomyError, DecisionModel.DecisionModel> {
   return recordBelongsToEffect(record, target, options);
@@ -373,15 +430,16 @@ export function recordBelongsTo(
 
 const recordBelongsToEffect = Effect.fn("Taxonomy.recordBelongsTo")(function* <
   T extends TaxonomicRecord,
->(record: RecordInput, target: MembershipTarget<T>, options: JudgmentOptions = {}) {
-  if (taxonSetSchema.guards.Empty(target)) return TaxonMembershipJudgment.cases.NotMember.make({});
-  const hints = yield* TaxonomyHints.snapshot(options.hints);
-  const prepared = yield* prepareMembershipTarget(target);
-  const { answers } = yield* decideMembershipBatch([record], prepared, hints);
+>(record: RecordInput, target: Target<T>, options: JudgmentOptions = {}) {
+  if (taxonSetSchema.guards.Empty(target)) {
+    return TaxonMembershipJudgment.cases.NotMember.make({});
+  }
 
-  return interpretMembership(
-    Array.headNonEmpty(answers),
-    prepared.targetTaxa,
-    options.policy ?? AcceptancePolicy.defaultPolicy,
-  );
+  const hints = yield* TaxonomyHints.snapshot(options.hints);
+  const prepared = yield* prepareTarget(target);
+  const { answers } = yield* decideBatch([record], prepared, hints);
+
+  const support = readSupport(Array.headNonEmpty(answers), prepared.targetTaxa);
+
+  return interpretMembership(support, options.policy ?? AcceptancePolicy.defaultPolicy);
 });

@@ -4,7 +4,6 @@ import * as Effect from "effect/Effect";
 import * as Iterable from "effect/Iterable";
 import * as Match from "effect/Match";
 import * as Option from "effect/Option";
-import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as AcceptancePolicy from "../AcceptancePolicy.ts";
 import type { TaxonSet } from "../TaxonSet.ts";
@@ -18,22 +17,17 @@ import {
 } from "../schemas.ts";
 import * as TaxonomyHints from "../TaxonomyHints.ts";
 import { defaultCollectionExecution, type RecordInput } from "./RecordInput.ts";
-import {
-  type WithTarget,
-  type MembershipAnswer,
-  type MembershipTarget,
-  prepareMembershipTarget,
-  decideMembershipBatch,
-} from "./Membership.ts";
-
-type Named = { readonly scientificName: TaxonName };
+import * as Membership from "./Membership.ts";
 
 const quantifierSchema = Schema.Literals(["all", "any", "none"]);
 
 type RecordQuantifier = typeof quantifierSchema.Type;
 
-/** Describe a collection membership judgment and any target requiring clarification.
+/**
+ * Describe a collection membership judgment and any target requiring clarification.
+ *
  * @category schemas
+ * @since 0.5.0
  */
 export const CollectionMembershipJudgment = Schema.TaggedUnion({
   Yes: { quantifier: quantifierSchema },
@@ -50,8 +44,9 @@ export const CollectionMembershipJudgment = Schema.TaggedUnion({
  * The policy combines support for outside and mixed subjects to rule out whole-record membership,
  * including cases where their separate judgments remain uncertain. A coarse Yes or No can
  * therefore settle a question whose fine-grained partition buckets remain uncertain.
- * MultipleTaxaInTarget retains the original target node for review. If needed, clarify it
- * with a TaxonSet.union of separate TaxonSet.of expressions and retry.
+ * MultipleTaxaInTarget retains the original taxon node for review. If it names several
+ * taxa, rebuild the target with a TaxonSet.union of separate TaxonSet.of expressions
+ * in place of that node and retry.
  *
  * @category models
  * @since 0.1.0
@@ -69,10 +64,8 @@ export const CollectionMembershipJudgment = Schema.TaggedUnion({
  *   }),
  * );
  */
-export type CollectionMembershipJudgment<T extends TaxonomicRecord = TaxonomicRecord> = WithTarget<
-  typeof CollectionMembershipJudgment.Type,
-  T
->;
+export type CollectionMembershipJudgment<T extends TaxonomicRecord = TaxonomicRecord> =
+  Membership.WithTarget<typeof CollectionMembershipJudgment.Type, T>;
 
 const yes = (quantifier: RecordQuantifier) =>
   CollectionMembershipJudgment.cases.Yes.make({ quantifier });
@@ -90,39 +83,23 @@ const completedScanJudgment = (quantifier: RecordQuantifier) =>
 
 const interpretQuantifierAnswer = <T extends TaxonomicRecord>(
   quantifier: RecordQuantifier,
-  answer: MembershipAnswer,
-  targetTaxa: readonly Taxon<T>[],
+  support: Membership.Support<T>,
   policy: AcceptancePolicy.AcceptancePolicy,
 ): Option.Option<CollectionMembershipJudgment<T>> => {
-  const p = answer.probabilities;
-  const notWhollyMemberSupport = AcceptancePolicy.sumProbabilities([p.notMember, p.mixed]);
-  let clarificationTarget: Taxon<T> | undefined;
-  let clarificationSupport = 0;
-  let clarificationCompetitorSupport = Math.max(p.member, notWhollyMemberSupport, p.undetermined);
+  const { maybeLeader, leadingSupport, runnerUpSupport } = support.clarifications;
 
-  for (let index = 0; index < targetTaxa.length; index++) {
-    const label = `multipleTarget${index}` as const;
-    const support = Record.get(p, label).pipe(Option.getOrThrow);
-
-    if (support > clarificationSupport) {
-      clarificationCompetitorSupport = Math.max(
-        clarificationCompetitorSupport,
-        clarificationSupport,
-      );
-      clarificationSupport = support;
-      clarificationTarget = Array.getUnsafe(targetTaxa, index);
-    } else {
-      clarificationCompetitorSupport = Math.max(clarificationCompetitorSupport, support);
-    }
-  }
+  const notWhollyMemberSupport = AcceptancePolicy.sumProbabilities([
+    support.notMember,
+    support.mixed,
+  ]);
 
   const memberCompetitorSupport = Math.max(
     notWhollyMemberSupport,
-    p.undetermined,
-    clarificationSupport,
+    support.undetermined,
+    leadingSupport,
   );
 
-  const memberAccepted = AcceptancePolicy.accepts(p.member, memberCompetitorSupport, policy);
+  const memberAccepted = AcceptancePolicy.accepts(support.member, memberCompetitorSupport, policy);
 
   if (memberAccepted) {
     return Match.value(quantifier).pipe(
@@ -133,7 +110,11 @@ const interpretQuantifierAnswer = <T extends TaxonomicRecord>(
     );
   }
 
-  const notWhollyMemberCompetitorSupport = Math.max(p.member, p.undetermined, clarificationSupport);
+  const notWhollyMemberCompetitorSupport = Math.max(
+    support.member,
+    support.undetermined,
+    leadingSupport,
+  );
 
   const notWhollyMemberAccepted = AcceptancePolicy.accepts(
     notWhollyMemberSupport,
@@ -150,19 +131,28 @@ const interpretQuantifierAnswer = <T extends TaxonomicRecord>(
     );
   }
 
+  const clarificationCompetitorSupport = Math.max(
+    support.member,
+    notWhollyMemberSupport,
+    support.undetermined,
+    runnerUpSupport,
+  );
+
   const clarificationAccepted = AcceptancePolicy.accepts(
-    clarificationSupport,
+    leadingSupport,
     clarificationCompetitorSupport,
     policy,
   );
 
-  if (clarificationAccepted && clarificationTarget !== undefined) {
+  if (clarificationAccepted && Option.isSome(maybeLeader)) {
+    const { target } = maybeLeader.value;
+
     const judgment = CollectionMembershipJudgment.cases.MultipleTaxaInTarget.make({
       quantifier,
-      target: clarificationTarget,
+      target,
     });
 
-    return Option.some({ ...judgment, target: clarificationTarget });
+    return Option.some({ ...judgment, target });
   }
 
   const judgment = CollectionMembershipJudgment.cases.Undetermined.make({ quantifier });
@@ -173,27 +163,30 @@ const interpretQuantifierAnswer = <T extends TaxonomicRecord>(
 const quantifyRecords = Effect.fnUntraced(function* <T extends TaxonomicRecord>(
   quantifier: RecordQuantifier,
   records: readonly RecordInput[],
-  target: MembershipTarget<T>,
+  target: Membership.Target<T>,
   options: CollectionOptions = {},
 ): Effect.fn.Return<
-  CollectionMembershipJudgment<T | Named>,
+  CollectionMembershipJudgment<T | Membership.RecordOfTarget<TaxonName>>,
   Errors.TaxonomyError,
   DecisionModel.DecisionModel
 > {
-  if (!Array.isReadonlyArrayNonEmpty(records)) return completedScanJudgment(quantifier);
+  if (Array.isReadonlyArrayEmpty(records)) {
+    return completedScanJudgment(quantifier);
+  }
 
-  if (taxonSetSchema.guards.Empty(target))
+  if (taxonSetSchema.guards.Empty(target)) {
     return Match.value(quantifier).pipe(
       Match.when("all", () => no(quantifier)),
       Match.when("any", () => no(quantifier)),
       Match.when("none", () => yes(quantifier)),
       Match.exhaustive,
     );
+  }
 
   const hints = yield* TaxonomyHints.snapshot(options.hints);
   const execution = options.execution ?? defaultCollectionExecution;
   const input = Array.copy(records);
-  const prepared = yield* prepareMembershipTarget(target);
+  const prepared = yield* Membership.prepareTarget(target);
   const policy = options.policy ?? AcceptancePolicy.defaultPolicy;
 
   const batches = Iterable.filter(
@@ -208,17 +201,18 @@ const quantifyRecords = Effect.fnUntraced(function* <T extends TaxonomicRecord>(
     const resultsByBatch = yield* Effect.forEach(
       window,
       (batch) =>
-        decideMembershipBatch(batch, prepared, hints).pipe(Effect.map(({ answers }) => answers)),
+        Membership.decideBatch(batch, prepared, hints).pipe(Effect.map(({ answers }) => answers)),
       { concurrency: execution.concurrency },
     );
 
     for (const results of resultsByBatch) {
       for (const answer of results) {
-        const step = interpretQuantifierAnswer(quantifier, answer, prepared.targetTaxa, policy);
+        const support = Membership.readSupport(answer, prepared.targetTaxa);
+        const maybeJudgment = interpretQuantifierAnswer(quantifier, support, policy);
 
-        if (Option.isNone(step)) continue;
+        if (Option.isNone(maybeJudgment)) continue;
 
-        const judgment = step.value;
+        const judgment = maybeJudgment.value;
 
         const decisive = Match.value(judgment).pipe(
           Match.tagsExhaustive({
@@ -270,24 +264,24 @@ export function allRecordsBelongTo(
   target: TaxonName,
   options?: CollectionOptions,
 ): Effect.Effect<
-  CollectionMembershipJudgment<Named>,
+  CollectionMembershipJudgment<Membership.RecordOfTarget<TaxonName>>,
   Errors.TaxonomyError,
   DecisionModel.DecisionModel
 >;
 
 export function allRecordsBelongTo<T extends TaxonomicRecord = TaxonomicRecord>(
   records: readonly RecordInput[],
-  target: MembershipTarget<T>,
+  target: Membership.Target<T>,
   options?: CollectionOptions,
 ): Effect.Effect<
-  CollectionMembershipJudgment<T | Named>,
+  CollectionMembershipJudgment<T | Membership.RecordOfTarget<TaxonName>>,
   Errors.TaxonomyError,
   DecisionModel.DecisionModel
 >;
 
 export function allRecordsBelongTo(
   records: readonly RecordInput[],
-  target: MembershipTarget,
+  target: Membership.Target,
   options?: CollectionOptions,
 ): Effect.Effect<CollectionMembershipJudgment, Errors.TaxonomyError, DecisionModel.DecisionModel> {
   return allRecordsBelongToEffect(records, target, options);
@@ -295,7 +289,7 @@ export function allRecordsBelongTo(
 
 const allRecordsBelongToEffect = Effect.fn("Taxonomy.allRecordsBelongTo")(function* <
   T extends TaxonomicRecord,
->(records: readonly RecordInput[], target: MembershipTarget<T>, options: CollectionOptions = {}) {
+>(records: readonly RecordInput[], target: Membership.Target<T>, options: CollectionOptions = {}) {
   return yield* quantifyRecords("all", records, target, options);
 });
 
@@ -327,24 +321,24 @@ export function anyRecordBelongsTo(
   target: TaxonName,
   options?: CollectionOptions,
 ): Effect.Effect<
-  CollectionMembershipJudgment<Named>,
+  CollectionMembershipJudgment<Membership.RecordOfTarget<TaxonName>>,
   Errors.TaxonomyError,
   DecisionModel.DecisionModel
 >;
 
 export function anyRecordBelongsTo<T extends TaxonomicRecord = TaxonomicRecord>(
   records: readonly RecordInput[],
-  target: MembershipTarget<T>,
+  target: Membership.Target<T>,
   options?: CollectionOptions,
 ): Effect.Effect<
-  CollectionMembershipJudgment<T | Named>,
+  CollectionMembershipJudgment<T | Membership.RecordOfTarget<TaxonName>>,
   Errors.TaxonomyError,
   DecisionModel.DecisionModel
 >;
 
 export function anyRecordBelongsTo(
   records: readonly RecordInput[],
-  target: MembershipTarget,
+  target: Membership.Target,
   options?: CollectionOptions,
 ): Effect.Effect<CollectionMembershipJudgment, Errors.TaxonomyError, DecisionModel.DecisionModel> {
   return anyRecordBelongsToEffect(records, target, options);
@@ -352,7 +346,7 @@ export function anyRecordBelongsTo(
 
 const anyRecordBelongsToEffect = Effect.fn("Taxonomy.anyRecordBelongsTo")(function* <
   T extends TaxonomicRecord,
->(records: readonly RecordInput[], target: MembershipTarget<T>, options: CollectionOptions = {}) {
+>(records: readonly RecordInput[], target: Membership.Target<T>, options: CollectionOptions = {}) {
   return yield* quantifyRecords("any", records, target, options);
 });
 
@@ -384,24 +378,24 @@ export function noRecordBelongsTo(
   target: TaxonName,
   options?: CollectionOptions,
 ): Effect.Effect<
-  CollectionMembershipJudgment<Named>,
+  CollectionMembershipJudgment<Membership.RecordOfTarget<TaxonName>>,
   Errors.TaxonomyError,
   DecisionModel.DecisionModel
 >;
 
 export function noRecordBelongsTo<T extends TaxonomicRecord = TaxonomicRecord>(
   records: readonly RecordInput[],
-  target: MembershipTarget<T>,
+  target: Membership.Target<T>,
   options?: CollectionOptions,
 ): Effect.Effect<
-  CollectionMembershipJudgment<T | Named>,
+  CollectionMembershipJudgment<T | Membership.RecordOfTarget<TaxonName>>,
   Errors.TaxonomyError,
   DecisionModel.DecisionModel
 >;
 
 export function noRecordBelongsTo(
   records: readonly RecordInput[],
-  target: MembershipTarget,
+  target: Membership.Target,
   options?: CollectionOptions,
 ): Effect.Effect<CollectionMembershipJudgment, Errors.TaxonomyError, DecisionModel.DecisionModel> {
   return noRecordBelongsToEffect(records, target, options);
@@ -409,6 +403,6 @@ export function noRecordBelongsTo(
 
 const noRecordBelongsToEffect = Effect.fn("Taxonomy.noRecordBelongsTo")(function* <
   T extends TaxonomicRecord,
->(records: readonly RecordInput[], target: MembershipTarget<T>, options: CollectionOptions = {}) {
+>(records: readonly RecordInput[], target: Membership.Target<T>, options: CollectionOptions = {}) {
   return yield* quantifyRecords("none", records, target, options);
 });
