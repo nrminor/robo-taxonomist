@@ -1629,6 +1629,14 @@ const thirdTaxon = TaxonSet.of(TaxonName.make("C"));
 
 it.effect.each([
   {
+    behavior: "finds the first supported clarification after zero scores",
+    label: "multipleTarget2",
+    clarifications: { multipleTarget0: 0, multipleTarget1: 0, multipleTarget2: 1 },
+    margin: 1,
+    maybeRecordTarget: Option.some(thirdTaxon),
+    maybeQuantifierTarget: Option.some(thirdTaxon),
+  },
+  {
     behavior: "rejects a selected runner-up but lets the quantifier use the leader",
     label: "multipleTarget0",
     clarifications: { multipleTarget0: 0.25, multipleTarget1: 0.75, multipleTarget2: 0 },

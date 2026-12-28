@@ -149,33 +149,36 @@ const assessMembershipEffect = Effect.fn("Taxonomy.assessMembership")(function* 
     return { target, targetTaxa: [], records: assessments, calls: [] };
   }
 
-  const scan = yield* Membership.prepareScan(records, target, options);
+  const { targetTaxa, results } = yield* Membership.scan(
+    records,
+    target,
+    options,
+    ({ records, answers, response }, interpretAnswer, callIndex) => {
+      const call: ModelCall = {
+        usage: response.usage,
+        maybeResponseId: Option.fromUndefinedOr(response.id),
+        maybeModelId: Option.fromUndefinedOr(response.modelId),
+        metadata: response.metadata ?? {},
+      };
 
-  const completed = yield* scan.collectBatches(({ records, answers, response }, callIndex) => {
-    const call: ModelCall = {
-      usage: response.usage,
-      maybeResponseId: Option.fromUndefinedOr(response.id),
-      maybeModelId: Option.fromUndefinedOr(response.modelId),
-      metadata: response.metadata ?? {},
-    };
+      const assessments = Array.map(answers, (answer, index) => ({
+        record: Array.getUnsafe(records, index),
+        judgment: interpretAnswer(answer),
+        evidence: MembershipEvidence.cases.Model.make({
+          callIndex,
+          questionId: Membership.questionId(index),
+          answer,
+        }),
+      }));
 
-    const assessments = Array.map(answers, (answer, index) => ({
-      record: Array.getUnsafe(records, index),
-      judgment: scan.interpretAnswer(answer),
-      evidence: MembershipEvidence.cases.Model.make({
-        callIndex,
-        questionId: Membership.questionId(index),
-        answer,
-      }),
-    }));
-
-    return { assessments, call };
-  });
+      return { assessments, call };
+    },
+  );
 
   return {
     target,
-    targetTaxa: scan.targetTaxa,
-    records: Array.flatMap(completed, (batch) => batch.assessments),
-    calls: Array.map(completed, (batch) => batch.call),
+    targetTaxa,
+    records: Array.flatMap(results, (batch) => batch.assessments),
+    calls: Array.map(results, (batch) => batch.call),
   };
 });

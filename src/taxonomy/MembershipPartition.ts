@@ -185,13 +185,14 @@ const partitionRecordsByMembershipEffect = Effect.fn("Taxonomy.partitionRecordsB
       return MembershipPartition.fromBatches<A, T>([], []);
     }
 
-    const scan = yield* Membership.prepareScan(records, target, options);
-
-    const judgmentsByBatch = yield* scan.collectBatches(({ answers }) =>
-      Array.map(answers, scan.interpretAnswer),
+    const { batches, results: judgmentsByBatch } = yield* Membership.scan(
+      records,
+      target,
+      options,
+      ({ answers }, interpretAnswer) => Array.map(answers, interpretAnswer),
     );
 
-    return MembershipPartition.fromBatches(scan.batches, judgmentsByBatch);
+    return MembershipPartition.fromBatches(batches, judgmentsByBatch);
   },
 );
 

@@ -86,7 +86,11 @@ const interpretQuantifierAnswer = <T extends TaxonomicRecord>(
   support: Membership.Support<T>,
   policy: AcceptancePolicy.AcceptancePolicy,
 ): Option.Option<CollectionMembershipJudgment<T>> => {
-  const { maybeLeader, leadingSupport, runnerUpSupport } = support.clarifications;
+  const { maybeLeadingClarification } = support;
+
+  const leadingSupport = Option.isSome(maybeLeadingClarification)
+    ? maybeLeadingClarification.value.support
+    : 0;
 
   const notWhollyMemberSupport = AcceptancePolicy.sumProbabilities([
     support.notMember,
@@ -131,28 +135,24 @@ const interpretQuantifierAnswer = <T extends TaxonomicRecord>(
     );
   }
 
-  const clarificationCompetitorSupport = Math.max(
-    support.member,
-    notWhollyMemberSupport,
-    support.undetermined,
-    runnerUpSupport,
-  );
+  if (Option.isSome(maybeLeadingClarification)) {
+    const { target, runnerUpSupport } = maybeLeadingClarification.value;
 
-  const clarificationAccepted = AcceptancePolicy.accepts(
-    leadingSupport,
-    clarificationCompetitorSupport,
-    policy,
-  );
+    const competitor = Math.max(
+      support.member,
+      notWhollyMemberSupport,
+      support.undetermined,
+      runnerUpSupport,
+    );
 
-  if (clarificationAccepted && Option.isSome(maybeLeader)) {
-    const { target } = maybeLeader.value;
+    if (AcceptancePolicy.accepts(leadingSupport, competitor, policy)) {
+      const judgment = CollectionMembershipJudgment.cases.MultipleTaxaInTarget.make({
+        quantifier,
+        target,
+      });
 
-    const judgment = CollectionMembershipJudgment.cases.MultipleTaxaInTarget.make({
-      quantifier,
-      target,
-    });
-
-    return Option.some({ ...judgment, target });
+      return Option.some({ ...judgment, target });
+    }
   }
 
   const judgment = CollectionMembershipJudgment.cases.Undetermined.make({ quantifier });

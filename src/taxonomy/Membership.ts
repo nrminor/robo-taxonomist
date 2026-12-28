@@ -64,7 +64,9 @@ export type TaxonMembershipJudgment<T extends TaxonomicRecord = TaxonomicRecord>
 export type Target<T extends TaxonomicRecord = TaxonomicRecord> = TaxonName | T | TaxonSet<T>;
 
 /** The record created when a caller supplies only a scientific name. */
-type ScientificNameRecord = { readonly scientificName: TaxonName };
+const ScientificNameRecord = Schema.Struct({ scientificName: TaxonName });
+
+type ScientificNameRecord = typeof ScientificNameRecord.Type;
 
 /** The record type carried by the target. A bare name becomes a record with a scientificName field. */
 export type RecordOfTarget<T extends Target> = T extends TaxonName
@@ -137,7 +139,9 @@ export const prepareTarget = Effect.fnUntraced(function* <T extends TaxonomicRec
       Effect.mapError(Errors.InvalidInput.from),
     );
 
-    expression = new Taxon({ record: { scientificName } });
+    const record = ScientificNameRecord.make({ scientificName });
+
+    expression = new Taxon({ record });
   } else {
     expression = isTaxonSet(target) ? target : new Taxon({ record: target });
   }
@@ -195,12 +199,10 @@ const makeMembershipBatchQuestion = Effect.fnUntraced(function* (
   });
 });
 
-type ClarificationRanking<T extends TaxonomicRecord> = {
-  readonly maybeLeader: Option.Option<{
-    readonly label: typeof targetClarificationLabel.Type;
-    readonly target: Taxon<T>;
-  }>;
-  readonly leadingSupport: number;
+type LeadingClarification<T extends TaxonomicRecord> = {
+  readonly label: typeof targetClarificationLabel.Type;
+  readonly target: Taxon<T>;
+  readonly support: number;
   readonly runnerUpSupport: number;
 };
 
@@ -211,7 +213,7 @@ export type Support<T extends TaxonomicRecord> = {
   readonly notMember: number;
   readonly mixed: number;
   readonly undetermined: number;
-  readonly clarifications: ClarificationRanking<T>;
+  readonly maybeLeadingClarification: Option.Option<LeadingClarification<T>>;
 };
 
 /**
@@ -222,30 +224,41 @@ export const readSupport = <T extends TaxonomicRecord>(
   answer: MembershipAnswer,
   targetTaxa: readonly Taxon<T>[],
 ): Support<T> => {
-  const initial: ClarificationRanking<T> = {
-    maybeLeader: Option.none(),
-    leadingSupport: 0,
-    runnerUpSupport: 0,
-  };
+  const maybeLeadingClarification = Array.reduce(
+    targetTaxa,
+    Option.none<LeadingClarification<T>>(),
+    (maybeLeader, target, index) => {
+      const label = clarificationLabel(index);
+      const support = Struct.get(answer.probabilities, label);
 
-  const clarifications = Array.reduce(targetTaxa, initial, (ranking, target, index) => {
-    const label = clarificationLabel(index);
-    const support = Struct.get(answer.probabilities, label);
+      if (Option.isNone(maybeLeader)) {
+        return support > 0
+          ? Option.some({ label, target, support, runnerUpSupport: 0 })
+          : maybeLeader;
+      }
 
-    if (support > ranking.leadingSupport) {
-      return {
-        maybeLeader: Option.some({ label, target }),
-        leadingSupport: support,
-        runnerUpSupport: ranking.leadingSupport,
-      };
-    }
+      const leader = maybeLeader.value;
 
-    return support > ranking.runnerUpSupport ? { ...ranking, runnerUpSupport: support } : ranking;
-  });
+      if (support > leader.support) {
+        return Option.some({ label, target, support, runnerUpSupport: leader.support });
+      }
+
+      return support > leader.runnerUpSupport
+        ? Option.some({ ...leader, runnerUpSupport: support })
+        : maybeLeader;
+    },
+  );
 
   const { member, notMember, mixed, undetermined } = answer.probabilities;
 
-  return { selectedLabel: answer.label, member, notMember, mixed, undetermined, clarifications };
+  return {
+    selectedLabel: answer.label,
+    member,
+    notMember,
+    mixed,
+    undetermined,
+    maybeLeadingClarification,
+  };
 };
 
 const isTargetClarificationLabel = Schema.is(targetClarificationLabel);
@@ -254,9 +267,12 @@ const interpretMembership = <T extends TaxonomicRecord>(
   support: Support<T>,
   policy: AcceptancePolicy.AcceptancePolicy,
 ): TaxonMembershipJudgment<T> => {
-  const { member, notMember, mixed, undetermined, clarifications } = support;
-  const { maybeLeader, leadingSupport, runnerUpSupport } = clarifications;
-  const unresolvedSupport = Math.max(undetermined, leadingSupport);
+  const { member, notMember, mixed, undetermined, maybeLeadingClarification } = support;
+
+  const unresolvedSupport = Option.isSome(maybeLeadingClarification)
+    ? Math.max(undetermined, maybeLeadingClarification.value.support)
+    : undetermined;
+
   const judgments = TaxonMembershipJudgment.cases;
 
   return Match.value(support.selectedLabel).pipe(
@@ -284,17 +300,20 @@ const interpretMembership = <T extends TaxonomicRecord>(
     Match.when("undetermined", () => judgments.Undetermined.make({})),
     Match.when(isTargetClarificationLabel, (label) => {
       // A record judgment may reject the selected answer, never substitute the leader.
-      if (Option.isNone(maybeLeader) || maybeLeader.value.label !== label) {
+      if (
+        Option.isNone(maybeLeadingClarification) ||
+        maybeLeadingClarification.value.label !== label
+      ) {
         return judgments.Undetermined.make({});
       }
 
+      const { target, support: leadingSupport, runnerUpSupport } = maybeLeadingClarification.value;
       const competitor = Math.max(member, notMember, mixed, undetermined, runnerUpSupport);
 
       if (!AcceptancePolicy.accepts(leadingSupport, competitor, policy)) {
         return judgments.Undetermined.make({});
       }
 
-      const { target } = maybeLeader.value;
       const judgment = judgments.MultipleTaxaInTarget.make({ target });
 
       return { ...judgment, target };
@@ -337,24 +356,28 @@ export const decideBatch = Effect.fnUntraced(function* <R extends RecordInput>(
   return { records, answers, response };
 });
 
-type MembershipScan<R extends RecordInput> = {
-  readonly batches: readonly Array.NonEmptyReadonlyArray<R>[];
-  readonly targetTaxa: readonly Taxon[];
-  readonly interpretAnswer: (answer: MembershipAnswer) => TaxonMembershipJudgment;
-  readonly collectBatches: <B>(
-    project: (batch: AnsweredMembershipBatch<R>, index: number) => B,
-  ) => Effect.Effect<B[], Errors.TaxonomyError, DecisionModel.DecisionModel>;
-};
-
 /**
- * Prepare a scan over every batch. Each caller picks what to keep from a batch
- * before collecting the results, so partitions need not retain model answers.
+ * Run batches with the requested concurrency and collect results in input order.
+ * Project each response first so partitions need not retain model answers.
  */
-export const prepareScan = Effect.fnUntraced(function* <A extends RecordInput>(
-  records: readonly A[],
+export const scan = Effect.fnUntraced(function* <R extends RecordInput, B>(
+  records: readonly R[],
   target: Target,
   options: CollectionOptions,
-): Effect.fn.Return<MembershipScan<A>, Errors.TaxonomyError> {
+  project: (
+    batch: AnsweredMembershipBatch<R>,
+    interpretAnswer: (answer: MembershipAnswer) => TaxonMembershipJudgment,
+    batchIndex: number,
+  ) => B,
+): Effect.fn.Return<
+  {
+    readonly batches: readonly Array.NonEmptyReadonlyArray<R>[];
+    readonly targetTaxa: readonly Taxon[];
+    readonly results: readonly B[];
+  },
+  Errors.TaxonomyError,
+  DecisionModel.DecisionModel
+> {
   const hints = yield* TaxonomyHints.snapshot(options.hints);
   const execution = options.execution ?? defaultCollectionExecution;
 
@@ -371,15 +394,16 @@ export const prepareScan = Effect.fnUntraced(function* <A extends RecordInput>(
     return interpretMembership(support, policy);
   };
 
-  const collectBatches = <B>(project: (batch: AnsweredMembershipBatch<A>, index: number) => B) =>
-    Effect.forEach(
-      batches,
-      (batch, index) =>
-        decideBatch(batch, prepared, hints).pipe(Effect.map((result) => project(result, index))),
-      { concurrency: execution.concurrency },
-    );
+  const results = yield* Effect.forEach(
+    batches,
+    (batch, index) =>
+      decideBatch(batch, prepared, hints).pipe(
+        Effect.map((answered) => project(answered, interpretAnswer, index)),
+      ),
+    { concurrency: execution.concurrency },
+  );
 
-  return { batches, targetTaxa: prepared.targetTaxa, interpretAnswer, collectBatches };
+  return { batches, targetTaxa: prepared.targetTaxa, results };
 });
 
 /**
