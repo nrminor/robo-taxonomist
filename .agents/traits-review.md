@@ -228,7 +228,7 @@ Local review for [PR #35](https://github.com/nrminor/robo-taxonomist/pull/35): b
 
 M27 corresponds to lines 1364–1709 at `d2980fc8`, within the [earlier construction ranges](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7392997979). The trait is unchanged. Qualifying `ProviderAnswers.Classify`, adding spacing and adding an assessment callback without `new` or `yield` did not change the relevant expressions or their execution boundaries. This comparison does not extend to the other six scopes: they include previously uncovered lines, new yields or changed decoding expressions.
 
-Three intermediate reports also exited 1. These scopes remain recorded without adjudication. All three reported the same `src/index.ts`, `src/Taxonomy.ts`, `src/taxonomy/Membership.ts` and `test/fixtures/consumer/contracts.ts` findings listed above. The following ranges refer to `test/collection-membership.test.ts` unless named otherwise.
+Three intermediate reports also exited 1. The final PR #35 review below records their disposition. All three reported the same `src/index.ts`, `src/Taxonomy.ts`, `src/taxonomy/Membership.ts` and `test/fixtures/consumer/contracts.ts` findings listed above. The following ranges refer to `test/collection-membership.test.ts` unless named otherwise.
 
 - `d00cfb07` (17 violations, five inconclusive): construction binding at 1–353, 708–1061, 1062–1415, 1416–1769, 1770–2123, 2124–2477 and 2478–2831. Spacing was inconclusive at 1–353, 1416–1769, 1770–2123 and 2478–2831. Both spacing and fixed shapes were violations at 1062–1415. `src/taxonomy/MembershipPartition.ts:1–313` also reported `prefer-effect-array-helpers`. The next revision used `Array.forEach` for both ordered bucket passes, decoded the two expected questions with a fixed schema, retained the exact key-order assertion and separated synchronization from assertions.
 - `7547b8d9` (14 violations, four inconclusive): construction binding at 1–356, 713–1068, 1425–1780, 1781–2136, 2137–2492 and 2493–2848. `keep-effect-import-names` at 713–1068 concerns unaliased Effect `Array` and `Record`; `Schema.String` is not a use of the native global. Spacing was inconclusive at 1069–1424, 1425–1780 and 2493–2848. The next revision separated interruption, failure and rerun checks, reused the paired question schema and verified the exported assessment example with declaration emit.
@@ -252,6 +252,24 @@ Three intermediate reports also exited 1. These scopes remain recorded without a
 | M53 | `name-effect-schema-field-types` | `test/fixtures/consumer/contracts.ts:571–760` | Unchanged since M34. The assertions at 681 and 695 compare the actual exported error and nested record fields to independent expectations. They do not define schema fields. |
 
 M46 maps to lines 1361–1707 at `d2980fc8`, within the [previously approved construction ranges](https://github.com/nrminor/robo-taxonomist/pull/31#issuecomment-7392997979). The trait is unchanged. The diff qualifies `ProviderAnswers.Classify`, adds spacing and adds a callback without `new` or `yield` at 2049–2052. It does not change the relevant expressions or their execution boundaries. This comparison does not cover the other six ranges.
+
+## Final PR #35 review at `c4f7ba10`
+
+The [maintainer's final decision](https://github.com/nrminor/robo-taxonomist/pull/35#issuecomment-8160661110) resolves the five intermediate reports above. The trait tree was `032b76edb3c3f870cfa17ce7c00eddbeec7d7a7d` throughout. The counts below refer to reported occurrences, not distinct defects.
+
+| Revision | Repeated decisions | Corrected | Accepted false positives |
+| --- | --- | ---: | ---: |
+| `362ee851` | M06, M15 | 7 | 9 |
+| `0a5e3b4d` | M01–M06, M15 | 3 | 6 |
+| `d00cfb07` | M16–M22, M34 | 6 | 8 |
+| `7547b8d9` | M16–M22, M34 | 2 | 8 |
+| `bb13f94b` | M16–M22, M34 | 2 | 8 |
+
+- **33 repeats:** 32 findings cover identical files and ranges. For M15, `test/fixtures/consumer/contracts.ts:570–759` at `362ee851` matches lines 571–760 at `63976a13` exactly.
+- **20 corrections:** the diffs address six documentation, typing, provider and iteration findings from `362ee851`, the paired question and partition iteration findings from `d00cfb07`, and 12 test-spacing ranges. The revised tests separate synchronization, observations, interruption and rerun checks.
+- **39 scoped false positives:** the decision lists the exact ranges. Whole-file syntax checks found no argument-evaluated `new` or `yield` in the 35 construction-binding scopes. Both positive controls fired. The two import findings concern unaliased Effect `Array` and `Record`. The unchanged spacing ranges in `test/collection-membership.test.ts` keep one request check together at `d00cfb07:1–353` and coordinate one batch window at `7547b8d9:1069–1424`.
+
+Only this ledger changed between `9227993f` and `c4f7ba10`. At `c4f7ba10`, [CI passed](https://github.com/nrminor/robo-taxonomist/actions/runs/52360608204) and the [manual review](https://github.com/nrminor/robo-taxonomist/actions/runs/52360612583) failed with exactly M35–M53 again. The earlier approvals apply unchanged. With zero unresolved findings, the maintainer authorized a one-time bypass for `c4f7ba10` into `62038fe3`. Merge `41c91289` has the reviewed tree. The bypass does not extend to any release or future review.
 
 ## Maintaining this ledger
 
