@@ -207,7 +207,8 @@ const quantifyRecords = Effect.fnUntraced(function* <T extends TaxonomicRecord>(
   for (const window of windows) {
     const resultsByBatch = yield* Effect.forEach(
       window,
-      (batch) => decideMembershipBatch(batch, prepared, hints),
+      (batch) =>
+        decideMembershipBatch(batch, prepared, hints).pipe(Effect.map(({ answers }) => answers)),
       { concurrency: execution.concurrency },
     );
 

@@ -4,6 +4,7 @@ import { DecisionModel } from "effect/ai";
 import * as RoboTaxonomist from "robo-taxonomist";
 import {
   Errors,
+  MembershipEvidence,
   TaxonIdentityJudgment,
   TaxonMatchJudgment,
   TaxonId,
@@ -19,6 +20,8 @@ assert.equal(TaxonSet.union(oaks, oaks)._tag, "Union");
 assert.equal(Taxonomy.TaxonIdentityJudgment, TaxonIdentityJudgment);
 
 assert.equal(Taxonomy.TaxonMatchJudgment, TaxonMatchJudgment);
+
+assert.equal(Taxonomy.MembershipEvidence, MembershipEvidence);
 
 const decodeIdentityJson = Schema.decodeSync(Schema.fromJsonString(TaxonIdentityJudgment));
 
@@ -77,6 +80,22 @@ const model = Layer.effect(
 const classified = await Effect.runPromise(
   Taxonomy.classifyRecords([record], panel).pipe(Effect.provide(model)),
 );
+
+const assessed = await Effect.runPromise(
+  Taxonomy.assessMembership([record], TaxonSet.empty()).pipe(Effect.provide(model)),
+);
+
+const assessment = Array.head(assessed.records).pipe(Option.getOrThrow);
+
+assert.equal(assessment.record, record);
+
+assert.deepEqual(assessed.targetTaxa, []);
+
+assert(MembershipEvidence.guards.EmptyTarget(assessment.evidence));
+
+assert(Taxonomy.TaxonMembershipJudgment.guards.NotMember(assessment.judgment));
+
+assert.deepEqual(assessed.calls, []);
 
 const invalid = await Effect.runPromise(
   Taxonomy.sameTaxon({ taxonId: { taxonomy: "ncbi", id: "" } }, TaxonName.make("Quercus")).pipe(

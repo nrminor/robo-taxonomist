@@ -1,9 +1,11 @@
 import * as DecisionModel from "effect/ai/DecisionModel";
+import type * as Response from "effect/ai/Response";
 import * as Array from "effect/Array";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Iterable from "effect/Iterable";
 import * as Match from "effect/Match";
+import * as Option from "effect/Option";
 import * as Struct from "effect/Struct";
 import * as AcceptancePolicy from "../AcceptancePolicy.ts";
 import type { TaxonSet } from "../TaxonSet.ts";
@@ -18,14 +20,196 @@ import {
 import * as TaxonomyHints from "../TaxonomyHints.ts";
 import { defaultCollectionExecution, type RecordInput } from "./RecordInput.ts";
 import {
+  MembershipEvidence,
   TaxonMembershipJudgment,
+  type MembershipAnswer,
+  type MembershipBatch,
   type MembershipTarget,
   prepareMembershipTarget,
   decideMembershipBatch,
   interpretMembership,
+  membershipQuestionId,
 } from "./Membership.ts";
 
 type Named = { readonly scientificName: TaxonName };
+
+/**
+ * Usage and provider details shared by all questions in one successful call.
+ * Missing response and model IDs are None. Unreported metadata defaults to {}.
+ *
+ * @category models
+ * @since 0.9.0
+ */
+export type ModelCall = {
+  readonly usage: DecisionModel.DecisionUsage;
+  readonly maybeResponseId: Option.Option<string>;
+  readonly maybeModelId: Option.Option<string>;
+  readonly metadata: Response.ProviderMetadata;
+};
+
+/**
+ * Keep one original record with its judgment and evidence. An Undetermined
+ * judgment can mean the model chose undetermined or the policy rejected its choice.
+ * Inspect the Model answer to tell these cases apart.
+ *
+ * @category models
+ * @since 0.9.0
+ */
+export type MembershipAssessment<
+  R extends RecordInput,
+  T extends TaxonomicRecord = TaxonomicRecord,
+> = {
+  readonly record: R;
+  readonly judgment: TaxonMembershipJudgment<T>;
+  readonly evidence: MembershipEvidence;
+};
+
+type TargetRecord<T extends MembershipTarget> = T extends TaxonName
+  ? Named
+  : T extends TaxonSet<never>
+    ? never
+    : T extends TaxonSet<infer R>
+      ? R
+      : T;
+
+/**
+ * The supplied target, one assessment per input occurrence, and calls in input
+ * batch order. Count usage once per call, not once per assessment.
+ *
+ * A label such as multipleTarget1 refers to targetTaxa[1], even if the policy
+ * rejected that answer. Shared taxon nodes appear once and retain their identity.
+ * Names and records are wrapped in a taxon node. With no calls, targetTaxa is empty.
+ *
+ * @category models
+ * @since 0.9.0
+ */
+export type MembershipResult<
+  R extends RecordInput,
+  Target extends MembershipTarget = MembershipTarget,
+> = {
+  readonly target: Target;
+  readonly targetTaxa: readonly Taxon<TargetRecord<Target>>[];
+  readonly records: readonly MembershipAssessment<R, TargetRecord<Target>>[];
+  readonly calls: readonly ModelCall[];
+};
+
+const prepareMembershipBatches = Effect.fnUntraced(function* <A extends RecordInput>(
+  records: readonly A[],
+  target: MembershipTarget,
+  options: CollectionOptions,
+) {
+  const hints = yield* TaxonomyHints.snapshot(options.hints);
+  const execution = options.execution ?? defaultCollectionExecution;
+
+  const batches = Array.fromIterable(
+    Iterable.filter(Iterable.chunksOf(records, execution.batchSize), Array.isArrayNonEmpty),
+  );
+
+  const prepared = yield* prepareMembershipTarget(target);
+  const policy = options.policy ?? AcceptancePolicy.defaultPolicy;
+
+  const judge = (answer: MembershipAnswer) =>
+    interpretMembership(answer, prepared.targetTaxa, policy);
+
+  // Project each batch before collecting results so partitions retain only judgments.
+  const run = <B>(collect: (result: MembershipBatch<A>, index: number) => B) =>
+    Effect.forEach(
+      batches,
+      (batch, index) =>
+        decideMembershipBatch(batch, prepared, hints).pipe(
+          Effect.map((result) => collect(result, index)),
+        ),
+      { concurrency: execution.concurrency },
+    );
+
+  return { batches, targetTaxa: prepared.targetTaxa, judge, run };
+});
+
+/**
+ * Assess each record against the complete target using the same policy as recordBelongsTo.
+ * Results preserve original records, repeats and input order, even for concurrent batches.
+ * A failed batch fails the whole operation. Empty input returns no assessments or calls.
+ * A literal empty target yields NotMember with EmptyTarget evidence for every record
+ * without a model call.
+ *
+ * @category collections
+ * @since 0.9.0
+ * @example
+ * import { Array, Effect } from "effect";
+ * import { MembershipEvidence, TaxonName, Taxonomy } from "robo-taxonomist";
+ * const records = [{ scientificName: TaxonName.make("Quercus robur"), sampleId: "A17" }];
+ * export const samples = Effect.gen(function* () {
+ *   const result = yield* Taxonomy.assessMembership(records, TaxonName.make("Quercus"));
+ *   return Array.map(result.records, ({ record, judgment, evidence }) => ({
+ *     sampleId: record.sampleId,
+ *     judgment,
+ *     answer: MembershipEvidence.match(evidence, {
+ *       Model: ({ answer }) => answer.label,
+ *       EmptyTarget: () => "No model call",
+ *     }),
+ *   }));
+ * });
+ */
+export function assessMembership<R extends RecordInput, Target extends MembershipTarget>(
+  records: readonly R[],
+  target: Target,
+  options?: CollectionOptions,
+): Effect.Effect<MembershipResult<R, Target>, Errors.TaxonomyError, DecisionModel.DecisionModel>;
+
+export function assessMembership<R extends RecordInput>(
+  records: readonly R[],
+  target: MembershipTarget,
+  options?: CollectionOptions,
+): Effect.Effect<MembershipResult<R>, Errors.TaxonomyError, DecisionModel.DecisionModel> {
+  return assessMembershipEffect(records, target, options);
+}
+
+const assessMembershipEffect = Effect.fn("Taxonomy.assessMembership")(function* <
+  R extends RecordInput,
+>(records: readonly R[], target: MembershipTarget, options: CollectionOptions = {}) {
+  if (Array.isReadonlyArrayEmpty(records))
+    return { target, targetTaxa: [], records: [], calls: [] };
+
+  if (taxonSetSchema.guards.Empty(target)) {
+    const assessments = Array.map(records, (record) => ({
+      record,
+      judgment: TaxonMembershipJudgment.cases.NotMember.make({}),
+      evidence: MembershipEvidence.cases.EmptyTarget.make({}),
+    }));
+
+    return { target, targetTaxa: [], records: assessments, calls: [] };
+  }
+
+  const { targetTaxa, judge, run } = yield* prepareMembershipBatches(records, target, options);
+
+  const completed = yield* run(({ records, answers, response }, callIndex) => {
+    const call: ModelCall = {
+      usage: response.usage,
+      maybeResponseId: Option.fromUndefinedOr(response.id),
+      maybeModelId: Option.fromUndefinedOr(response.modelId),
+      metadata: response.metadata ?? {},
+    };
+
+    const assessments = Array.map(answers, (answer, index) => ({
+      record: Array.getUnsafe(records, index),
+      judgment: judge(answer),
+      evidence: MembershipEvidence.cases.Model.make({
+        callIndex,
+        questionId: membershipQuestionId(index),
+        answer,
+      }),
+    }));
+
+    return { assessments, call };
+  });
+
+  return {
+    target,
+    targetTaxa,
+    records: Array.flatMap(completed, (batch) => batch.assessments),
+    calls: Array.map(completed, (batch) => batch.call),
+  };
+});
 
 class MembershipPartition<
   A extends RecordInput,
@@ -193,28 +377,8 @@ const partitionRecordsByMembershipEffect = Effect.fn("Taxonomy.partitionRecordsB
     if (!Array.isReadonlyArrayNonEmpty(records))
       return MembershipPartition.fromBatches<A, T>([], []);
 
-    const hints = yield* TaxonomyHints.snapshot(options.hints);
-    const execution = options.execution ?? defaultCollectionExecution;
-
-    const batches = Array.fromIterable(
-      Iterable.filter(Iterable.chunksOf(records, execution.batchSize), Array.isArrayNonEmpty),
-    );
-
-    const prepared = yield* prepareMembershipTarget(target);
-    const policy = options.policy ?? AcceptancePolicy.defaultPolicy;
-
-    const judgmentsByBatch = yield* Effect.forEach(
-      batches,
-      (batch) =>
-        decideMembershipBatch(batch, prepared, hints).pipe(
-          Effect.map((answers) =>
-            Array.map(answers, (answer) =>
-              interpretMembership(answer, prepared.targetTaxa, policy),
-            ),
-          ),
-        ),
-      { concurrency: execution.concurrency },
-    );
+    const { batches, judge, run } = yield* prepareMembershipBatches(records, target, options);
+    const judgmentsByBatch = yield* run(({ answers }) => Array.map(answers, judge));
 
     return MembershipPartition.fromBatches(batches, judgmentsByBatch);
   },
