@@ -171,9 +171,23 @@ These historical requests record their status when raised, not the current unres
 | `414e418b` | `represent-outcomes-as-algebraic-values` | `apps/demo/test/panel-results.test.ts:299–597` | Agent assessment: lookup unwraps at 299–309 and 324–333 assert fixture presence; failure inspections at 495–496 and 535–536 are assertions. Simulated provider failures at 487 and 530 retain `Effect.fail`. Deferred completion uses a void value, not a sentinel protocol. Proposed false positive; no maintainer approval recorded. |
 | `f5f3dbc1` | `prefer-owning-variant-guards` | `test/taxon-set.test.ts:1–372` | Agent assessment after approved replacements: TaxonSet checks use owning schema guards; `Decision.Classify` uses the permitted `Predicate.isTagged` fallback because no owning guard is supplied. Generic throws fail test assertions, as expressly permitted. No remaining violation identified. Approval of the source changes is not acceptance of this reported finding; maintainer adjudication remains pending. |
 
+## PR #35 decisions at `88042fa6`
+
+The [maintainer's review](https://github.com/nrminor/robo-taxonomist/pull/35#issuecomment-8160479367) resolved the **53 numbered findings** below: 51 scoped false positives and two corrections. Each decision applies only to the source revision, file range and trait listed in its row. The trait tree was `032b76edb3c3f870cfa17ce7c00eddbeec7d7a7d` throughout.
+
+| Source | Decision |
+| --- | --- |
+| `63976a13` | M01–M02 and M05–M15 accepted as false positives. M03 and M04 corrected at `88042fa6`. |
+| `f150c2a7` | M16–M34 accepted as false positives, including the graph invariant in M20. |
+| `9227993f` | M35–M53 accepted as false positives. Only this ledger changed between `9227993f` and `88042fa6`. |
+
+For M03, `src/taxonomy/Membership.ts:232,353` reads the validated clarification score and answer outside both policy interpreters. For M04, `src/taxonomy/MembershipPartition.ts:47,50` uses `Array.forEach` for both ordered bucket passes.
+
+At `88042fa6`, [CI passed](https://github.com/nrminor/robo-taxonomist/actions/runs/52359294387). The [manual Traits review](https://github.com/nrminor/robo-taxonomist/actions/runs/52359305627) failed with the same 16 violations and three inconclusive findings as M35–M53, matching each file, range, trait and verdict. These decisions do not change that status, authorize a bypass or waive the five intermediate reports recorded below.
+
 ## Membership assessment at `63976a13`
 
-The review of `62038fe3..63976a13` covered seven TypeScript files and exited 1: **13 violations and two inconclusive findings**. Source and traits are pinned to `63976a13`. These are agent assessments, not new approvals. The two inconclusive findings are marked below; all others are reported violations.
+The review of `62038fe3..63976a13` covered seven TypeScript files and exited 1: **13 violations and two inconclusive findings**. Source and traits are pinned to `63976a13`. The table records the evidence considered in the maintainer's review. The two inconclusive findings are marked below; all others are reported violations.
 
 | ID | Trait | Reported scope | Reassessment |
 | --- | --- | --- | --- |
@@ -196,7 +210,7 @@ Earlier local reviews also failed. These scopes remain recorded separately; abse
 
 ## Membership cleanup at `f150c2a7`
 
-Local review for [PR #35](https://github.com/nrminor/robo-taxonomist/pull/35): base `62038fe3`, source `f150c2a74b910e25b44e60655686c6dffe78c10b`. The trait definitions are unchanged from the base. The isolated workspace failed Varlock validation after the offline checks passed. Running the same reviewer separately with explicit revisions covered eight TypeScript files and exited 1: **16 violations and three inconclusive findings**. All 19 findings remain open. The scopes are reviewer chunks, not exact defect locations. Unmarked verdicts are violations. No approval is inferred from a design decision, a correction or a later report.
+Local review for [PR #35](https://github.com/nrminor/robo-taxonomist/pull/35): base `62038fe3`, source `f150c2a74b910e25b44e60655686c6dffe78c10b`. The trait definitions are unchanged from the base. The isolated workspace failed Varlock validation after the offline checks passed. Running the same reviewer separately with explicit revisions covered eight TypeScript files and exited 1: **16 violations and three inconclusive findings**. The scopes are reviewer chunks, not exact defect locations. Unmarked verdicts are violations. No approval is inferred from a design decision, a correction or a later report.
 
 | ID | Trait | Reported scope | Reassessment |
 | --- | --- | --- | --- |
@@ -222,7 +236,7 @@ Three intermediate reports also exited 1. These scopes remain recorded without a
 
 ## Membership scan at `9227993f`
 
-[PR #35](https://github.com/nrminor/robo-taxonomist/pull/35), base `62038fe3`, source `9227993fa0ebe564cce5ab3136ba8d9f33aeb494`. The trait tree `032b76ed` is unchanged from the base. `mise run check` passed its offline stages but stopped at Varlock validation. A separate review with explicit revisions covered eight TypeScript files and exited 1: **16 violations and three inconclusive findings**. All 19 remain open. The report gives ranges, not exact locations. Unmarked findings are violations. Earlier findings, including M20, are not closed by this report.
+[PR #35](https://github.com/nrminor/robo-taxonomist/pull/35), base `62038fe3`, source `9227993fa0ebe564cce5ab3136ba8d9f33aeb494`. The trait tree `032b76ed` is unchanged from the base. `mise run check` passed its offline stages but stopped at Varlock validation. A separate review with explicit revisions covered eight TypeScript files and exited 1: **16 violations and three inconclusive findings**. The report gives ranges, not exact locations. Unmarked findings are violations. This run did not report M20. Its resolution comes from the maintainer's review above.
 
 | ID | Trait | Reported scope | Reassessment |
 | --- | --- | --- | --- |
