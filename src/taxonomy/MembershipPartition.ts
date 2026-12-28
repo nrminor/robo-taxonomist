@@ -2,10 +2,8 @@ import * as DecisionModel from "effect/ai/DecisionModel";
 import * as Array from "effect/Array";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
-import * as Iterable from "effect/Iterable";
 import * as Match from "effect/Match";
 import * as Struct from "effect/Struct";
-import * as AcceptancePolicy from "../AcceptancePolicy.ts";
 import type { TaxonSet } from "../TaxonSet.ts";
 import * as Errors from "../errors.ts";
 import {
@@ -16,16 +14,8 @@ import {
   type CollectionOptions,
 } from "../schemas.ts";
 import * as TaxonomyHints from "../TaxonomyHints.ts";
-import { defaultCollectionExecution, type RecordInput } from "./RecordInput.ts";
-import {
-  TaxonMembershipJudgment,
-  type MembershipTarget,
-  prepareMembershipTarget,
-  decideMembershipBatch,
-  interpretMembership,
-} from "./Membership.ts";
-
-type Named = { readonly scientificName: TaxonName };
+import * as Membership from "./Membership.ts";
+import type { RecordInput } from "./RecordInput.ts";
 
 class MembershipPartition<
   A extends RecordInput,
@@ -46,7 +36,7 @@ class MembershipPartition<
    */
   static fromBatches<A extends RecordInput, T extends TaxonomicRecord = TaxonomicRecord>(
     batches: readonly (readonly A[])[],
-    judgmentsByBatch: readonly (readonly TaxonMembershipJudgment<T>[])[],
+    judgmentsByBatch: readonly (readonly Membership.TaxonMembershipJudgment<T>[])[],
   ): MembershipPartition<A, T> {
     const Member: A[] = [];
     const NotMember: A[] = [];
@@ -54,11 +44,12 @@ class MembershipPartition<
     const Undetermined: A[] = [];
     const MultipleTaxaInTarget: { readonly record: A; readonly target: Taxon<T> }[] = [];
 
-    for (const [batchIndex, batch] of batches.entries()) {
+    Array.forEach(batches, (batch, batchIndex) => {
       const judgments = Array.getUnsafe(judgmentsByBatch, batchIndex);
 
-      for (const [recordIndex, record] of batch.entries()) {
+      Array.forEach(batch, (record, recordIndex) => {
         const judgment = Array.getUnsafe(judgments, recordIndex);
+
         Match.value(judgment).pipe(
           Match.tagsExhaustive({
             Member: () => {
@@ -78,8 +69,8 @@ class MembershipPartition<
             },
           }),
         );
-      }
-    }
+      });
+    });
 
     return new MembershipPartition<A, T>({
       Member,
@@ -148,7 +139,7 @@ export function partitionRecordsByMembership<A extends RecordInput>(
   target: TaxonName,
   options?: CollectionOptions,
 ): Effect.Effect<
-  RecordMembershipPartition<A, Named>,
+  RecordMembershipPartition<A, Membership.RecordOfTarget<TaxonName>>,
   Errors.TaxonomyError,
   DecisionModel.DecisionModel
 >;
@@ -158,17 +149,17 @@ export function partitionRecordsByMembership<
   T extends TaxonomicRecord = TaxonomicRecord,
 >(
   records: readonly A[],
-  target: MembershipTarget<T>,
+  target: Membership.Target<T>,
   options?: CollectionOptions,
 ): Effect.Effect<
-  RecordMembershipPartition<A, T | Named>,
+  RecordMembershipPartition<A, T | Membership.RecordOfTarget<TaxonName>>,
   Errors.TaxonomyError,
   DecisionModel.DecisionModel
 >;
 
 export function partitionRecordsByMembership<A extends RecordInput>(
   records: readonly A[],
-  target: MembershipTarget,
+  target: Membership.Target,
   options?: CollectionOptions,
 ): Effect.Effect<RecordMembershipPartition<A>, Errors.TaxonomyError, DecisionModel.DecisionModel> {
   return partitionRecordsByMembershipEffect(records, target, options);
@@ -177,7 +168,7 @@ export function partitionRecordsByMembership<A extends RecordInput>(
 const partitionRecordsByMembershipEffect = Effect.fn("Taxonomy.partitionRecordsByMembership")(
   function* <A extends RecordInput, T extends TaxonomicRecord>(
     records: readonly A[],
-    target: MembershipTarget<T>,
+    target: Membership.Target<T>,
     options: CollectionOptions = {},
   ) {
     if (taxonSetSchema.guards.Empty(target)) {
@@ -190,30 +181,15 @@ const partitionRecordsByMembershipEffect = Effect.fn("Taxonomy.partitionRecordsB
       });
     }
 
-    if (!Array.isReadonlyArrayNonEmpty(records))
+    if (Array.isReadonlyArrayEmpty(records)) {
       return MembershipPartition.fromBatches<A, T>([], []);
+    }
 
-    const hints = yield* TaxonomyHints.snapshot(options.hints);
-    const execution = options.execution ?? defaultCollectionExecution;
-
-    const batches = Array.fromIterable(
-      Iterable.filter(Iterable.chunksOf(records, execution.batchSize), Array.isArrayNonEmpty),
-    );
-
-    const prepared = yield* prepareMembershipTarget(target);
-    const policy = options.policy ?? AcceptancePolicy.defaultPolicy;
-
-    const judgmentsByBatch = yield* Effect.forEach(
-      batches,
-      (batch) =>
-        decideMembershipBatch(batch, prepared, hints).pipe(
-          Effect.map((answers) =>
-            Array.map(answers, (answer) =>
-              interpretMembership(answer, prepared.targetTaxa, policy),
-            ),
-          ),
-        ),
-      { concurrency: execution.concurrency },
+    const { batches, results: judgmentsByBatch } = yield* Membership.scan(
+      records,
+      target,
+      options,
+      ({ answers }, interpretAnswer) => Array.map(answers, interpretAnswer),
     );
 
     return MembershipPartition.fromBatches(batches, judgmentsByBatch);
@@ -225,7 +201,7 @@ class MembershipPartitionsByTarget<
   T extends TaxonomicRecord = TaxonomicRecord,
 > extends Data.Class<{
   readonly groups: readonly {
-    readonly target: MembershipTarget<T>;
+    readonly target: Membership.Target<T>;
     readonly partition: RecordMembershipPartition<A, T>;
   }[];
 }> {}
@@ -280,24 +256,28 @@ export function groupRecordsByTaxa<A extends RecordInput>(
   records: readonly A[],
   targets: readonly TaxonName[],
   options?: CollectionOptions,
-): Effect.Effect<RecordsGroupedByTaxa<A, Named>, Errors.TaxonomyError, DecisionModel.DecisionModel>;
+): Effect.Effect<
+  RecordsGroupedByTaxa<A, Membership.RecordOfTarget<TaxonName>>,
+  Errors.TaxonomyError,
+  DecisionModel.DecisionModel
+>;
 
 export function groupRecordsByTaxa<
   A extends RecordInput,
   T extends TaxonomicRecord = TaxonomicRecord,
 >(
   records: readonly A[],
-  targets: readonly MembershipTarget<T>[],
+  targets: readonly Membership.Target<T>[],
   options?: CollectionOptions,
 ): Effect.Effect<
-  RecordsGroupedByTaxa<A, T | Named>,
+  RecordsGroupedByTaxa<A, T | Membership.RecordOfTarget<TaxonName>>,
   Errors.TaxonomyError,
   DecisionModel.DecisionModel
 >;
 
 export function groupRecordsByTaxa<A extends RecordInput>(
   records: readonly A[],
-  targets: readonly MembershipTarget[],
+  targets: readonly Membership.Target[],
   options?: CollectionOptions,
 ): Effect.Effect<RecordsGroupedByTaxa<A>, Errors.TaxonomyError, DecisionModel.DecisionModel> {
   return groupRecordsByTaxaEffect(records, targets, options);
@@ -306,10 +286,17 @@ export function groupRecordsByTaxa<A extends RecordInput>(
 const groupRecordsByTaxaEffect = Effect.fn("Taxonomy.groupRecordsByTaxa")(function* <
   A extends RecordInput,
   T extends TaxonomicRecord,
->(records: readonly A[], targets: readonly MembershipTarget<T>[], options: CollectionOptions = {}) {
+>(
+  records: readonly A[],
+  targets: readonly Membership.Target<T>[],
+  options: CollectionOptions = {},
+) {
   let scopedOptions = options;
 
-  if (records.length > 0 && targets.some((target) => !taxonSetSchema.guards.Empty(target))) {
+  if (
+    Array.isReadonlyArrayNonEmpty(records) &&
+    Array.some(targets, (target) => !taxonSetSchema.guards.Empty(target))
+  ) {
     const hints = yield* TaxonomyHints.snapshot(options.hints);
     scopedOptions = Struct.assign(options, { hints });
   }
@@ -323,5 +310,5 @@ const groupRecordsByTaxaEffect = Effect.fn("Taxonomy.groupRecordsByTaxa")(functi
     { concurrency: 1 },
   );
 
-  return new MembershipPartitionsByTarget<A, T | Named>({ groups });
+  return new MembershipPartitionsByTarget<A, T | Membership.RecordOfTarget<TaxonName>>({ groups });
 });

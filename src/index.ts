@@ -68,6 +68,19 @@ export {
 export type { TaxonMatch, RecordMembershipPartition, RecordsGroupedByTaxa } from "./Taxonomy.ts";
 
 /**
+ * Inspect individual membership judgments, their evidence and shared model calls.
+ *
+ * @category models
+ * @since 0.9.0
+ */
+export {
+  MembershipEvidence,
+  type MembershipAssessment,
+  type MembershipResult,
+  type ModelCall,
+} from "./Taxonomy.ts";
+
+/**
  * Build set expressions from names or structured records and ask how their organisms relate.
  * Constructors return expressions synchronously and can throw if validation fails.
  * Relation questions return Effects and use the model, error, and acceptance rules

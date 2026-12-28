@@ -4,7 +4,12 @@ import type { AiError, Decision, DecisionModel } from "effect/ai";
 import * as RoboTaxonomist from "robo-taxonomist";
 import {
   AcceptancePolicy,
+  CollectionExecution,
   Errors,
+  type MembershipAssessment,
+  MembershipEvidence,
+  type MembershipResult,
+  type ModelCall,
   NcbiTaxonId,
   RecordLabel,
   TaxonId,
@@ -306,6 +311,32 @@ const assignedSetMembership = Taxonomy.recordBelongsTo(specimen, assignedOaks);
 
 const namedMembership = Taxonomy.recordBelongsTo(specimen, name);
 
+const execution = CollectionExecution.make({ batchSize: 2, concurrency: 1 });
+
+const assessed = Taxonomy.assessMembership(records, mixedPanel, {
+  policy,
+  hints: readonlyHints,
+  execution,
+});
+
+const assignedAssessment = Taxonomy.assessMembership(records, assignment);
+
+const singleTaxonAssessment = Taxonomy.assessMembership(records, assignedOaks);
+
+const namedAssessment = Taxonomy.assessMembership([label], name);
+
+const emptyAssessment = Taxonomy.assessMembership(records, TaxonSet.empty());
+
+declare const possibleTarget: TaxonName | typeof assignedOaks;
+
+const possibleAssessment = Taxonomy.assessMembership(records, possibleTarget);
+
+type Assessed = Effect.Success<typeof assessed>;
+
+type AssessedRow = Assessed["records"][number];
+
+type ModelEvidence = Types.ExtractTag<MembershipEvidence, "Model">;
+
 const assignedPartition = Taxonomy.partitionRecordsByMembership(records, assignment);
 
 const assignedSetPartition = Taxonomy.partitionRecordsByMembership(records, assignedOaks);
@@ -410,6 +441,56 @@ const classifiedVouchers = classified.pipe(
 );
 
 export type Contracts = [
+  Assert<Judgment<typeof assessed, MembershipResult<typeof specimen, typeof mixedPanel>>>,
+  Assert<Equal<Assessed["target"], typeof mixedPanel>>,
+  Assert<Equal<Assessed["targetTaxa"], readonly TaxonSet.Taxon<MixedTarget>[]>>,
+  Assert<Equal<Assessed["records"], readonly MembershipAssessment<typeof specimen, MixedTarget>[]>>,
+  Assert<Equal<AssessedRow["judgment"], TaxonMembershipJudgment<MixedTarget>>>,
+  Assert<Equal<AssessedRow["record"], typeof specimen>>,
+  Assert<Equal<AssessedRow["evidence"], MembershipEvidence>>,
+  Assert<Equal<MembershipEvidence, typeof Taxonomy.MembershipEvidence.Type>>,
+  Assert<Equal<ModelEvidence["callIndex"], number>>,
+  Assert<Equal<ModelEvidence["questionId"], `record${number}`>>,
+  Assert<
+    Equal<
+      ModelEvidence["answer"],
+      Decision.ClassifyAnswer<
+        "member" | "notMember" | "mixed" | "undetermined" | `multipleTarget${number}`
+      >
+    >
+  >,
+  Assert<Equal<Assessed["calls"], readonly ModelCall[]>>,
+  Assert<Equal<ModelCall["usage"], DecisionModel.DecisionUsage>>,
+  Assert<Equal<ModelCall["maybeModelId"], Option.Option<string>>>,
+  Assert<Equal<ModelCall["maybeResponseId"], Option.Option<string>>>,
+  Assert<Equal<Extract<keyof ModelCall, "answers">, never>>,
+  Assert<Equal<Effect.Success<typeof assignedAssessment>["target"], typeof assignment>>,
+  Assert<Equal<Effect.Success<typeof singleTaxonAssessment>["target"], typeof assignedOaks>>,
+  Assert<
+    Equal<
+      Effect.Success<typeof singleTaxonAssessment>["records"][number]["judgment"],
+      TaxonMembershipJudgment<typeof assignment>
+    >
+  >,
+  Assert<Equal<Effect.Success<typeof namedAssessment>["target"], TaxonName>>,
+  Assert<
+    Equal<
+      Effect.Success<typeof namedAssessment>["records"][number],
+      MembershipAssessment<RecordLabel, ShorthandTarget>
+    >
+  >,
+  Assert<
+    Equal<
+      Effect.Success<typeof possibleAssessment>["records"][number]["judgment"],
+      TaxonMembershipJudgment<typeof assignment | ShorthandTarget>
+    >
+  >,
+  Assert<
+    Equal<
+      Effect.Success<typeof emptyAssessment>["records"][number]["judgment"],
+      TaxonMembershipJudgment<never>
+    >
+  >,
   Assert<Equal<Effect.Success<typeof TaxonomyHints.Current>, readonly TaxonomyHint[]>>,
   Assert<Equal<Effect.Success<typeof hintSnapshot>, readonly TaxonomyHint[]>>,
   Assert<Equal<Effect.Error<typeof hintSnapshot>, Errors.InvalidInput>>,

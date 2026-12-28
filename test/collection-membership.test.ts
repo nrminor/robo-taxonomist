@@ -21,10 +21,12 @@ import {
   CollectionMembershipJudgment,
   AcceptancePolicy,
   Errors,
+  MembershipEvidence,
   RecordLabel,
   TaxonomicRecord,
   TaxonName,
   Taxonomy,
+  TaxonomyHint,
   TaxonSet,
   TaxonMembershipJudgment,
 } from "../src/index.ts";
@@ -281,6 +283,290 @@ it.effect("associates reverse-inserted provider answers with their record IDs", 
     expect(partition.NotMember).toEqual([second]);
   }).pipe(Effect.provide(layer));
 });
+
+it.effect("assesses each occurrence and keeps rejected answers distinct from uncertainty", () => {
+  const first = { label: RecordLabel.make("same"), sampleId: "private A" };
+  const second = { label: first.label, sampleId: "private B" };
+  const input = [first, second, first, second, first];
+  const policy = AcceptancePolicy.make({ minimumSupport: 0.65, minimumMargin: 0.4 });
+  const hints = [TaxonomyHint.make("shared hint")];
+
+  const metadata = { example: { cost: 12 } };
+  let calls = 0;
+
+  const layer = Layer.effect(
+    DecisionModel.DecisionModel,
+    DecisionModel.make({
+      probabilityPrecision: 1,
+      decide: ({ state, decisions }) => {
+        calls++;
+        expect(state).toMatchObject({ hints: ["shared hint"] });
+        const question = firstClassificationQuestion(decisions);
+        expect(question.instructions).toContain('Record label: "same"');
+        expect(question.instructions).not.toContain("private");
+
+        return Effect.succeed({
+          answers: {
+            record4: membershipAnswer("mixed"),
+            record3: membershipAnswer("notMember"),
+            record2: membershipAnswer("member"),
+            record1: membershipAnswer("undetermined"),
+            record0: ProviderAnswers.Classify({
+              label: "member",
+              confidence: 0.91,
+              probabilities: {
+                member: 0.6,
+                notMember: 0.3,
+                mixed: 0,
+                undetermined: 0,
+                multipleTarget0: 0,
+              },
+            }),
+          },
+          usage: { inputTokens: 17, outputTokens: 3 },
+          id: "response",
+          modelId: "resolved-model",
+          metadata,
+        });
+      },
+    }),
+  );
+
+  return Effect.gen(function* () {
+    const result = yield* Taxonomy.assessMembership(input, target, { policy, hints });
+    expect(calls).toBe(1);
+    expect(result.target).toBe(target);
+    expect(result.records).toHaveLength(5);
+
+    for (const [index, assessment] of result.records.entries()) {
+      expect(assessment.record).toBe(input[index]);
+    }
+
+    expect(Array.map(result.records, (row) => row.judgment)).toEqual([
+      TaxonMembershipJudgment.cases.Undetermined.make({}),
+      TaxonMembershipJudgment.cases.Undetermined.make({}),
+      TaxonMembershipJudgment.cases.Member.make({}),
+      TaxonMembershipJudgment.cases.NotMember.make({}),
+      TaxonMembershipJudgment.cases.MixedMembership.make({}),
+    ]);
+
+    const rejected = Array.getUnsafe(result.records, 0).evidence;
+    const uncertain = Array.getUnsafe(result.records, 1).evidence;
+    assert(MembershipEvidence.guards.Model(rejected));
+    assert(MembershipEvidence.guards.Model(uncertain));
+    // DecisionModel rescales the rounded scores. Support passes, but the margin does not.
+    expect(rejected.answer.label).toBe("member");
+    expect(rejected.answer.confidence).toBe(0.91);
+    expect(rejected.answer.probabilities.member).toBeCloseTo(2 / 3, 12);
+    expect(rejected.answer.probabilities.notMember).toBeCloseTo(1 / 3, 12);
+    expect(uncertain.answer.label).toBe("undetermined");
+    expect(uncertain.answer).not.toHaveProperty("confidence");
+    expect(result.calls).toEqual([
+      {
+        usage: { inputTokens: 17, outputTokens: 3 },
+        maybeResponseId: Option.some("response"),
+        maybeModelId: Option.some("resolved-model"),
+        metadata,
+      },
+    ]);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect(
+  "links answers to calls across more batches than workers and out-of-order completion",
+  () =>
+    Effect.gen(function* () {
+      const releaseFirst = yield* Deferred.make<void>();
+      const completed: string[] = [];
+      const repeated = RecordLabel.make("repeated");
+      const middle = RecordLabel.make("middle");
+      const last = RecordLabel.make("last");
+      const execution = CollectionExecution.make({ batchSize: 2, concurrency: 2 });
+
+      const layer = Layer.effect(
+        DecisionModel.DecisionModel,
+        DecisionModel.make({
+          decide: Effect.fnUntraced(function* ({ decisions }) {
+            const { instructions } = firstClassificationQuestion(decisions);
+            assert(Predicate.isString(instructions));
+
+            if (instructions.includes('Record label: "repeated"')) {
+              yield* Deferred.await(releaseFirst);
+              completed.push("first");
+
+              return {
+                answers: {
+                  record1: membershipAnswer("mixed"),
+                  record0: membershipAnswer("member"),
+                },
+                usage: { inputTokens: 17, outputTokens: 2 },
+                id: "first",
+              };
+            }
+
+            if (instructions.includes('Record label: "middle"')) {
+              completed.push("middle");
+              yield* Deferred.succeed(releaseFirst, undefined);
+
+              return {
+                answers: {
+                  record0: membershipAnswer("member"),
+                  record1: membershipAnswer("notMember"),
+                },
+                usage: { inputTokens: 23, outputTokens: 2 },
+                id: "middle",
+              };
+            }
+
+            expect(instructions).toContain('Record label: "last"');
+            completed.push("last");
+
+            return {
+              answers: { record0: membershipAnswer("notMember") },
+              usage: { inputTokens: 11, outputTokens: 1 },
+              metadata: { example: { cost: 7 } },
+            };
+          }),
+        }),
+      );
+
+      const input = [repeated, repeated, middle, repeated, last];
+
+      const result = yield* Taxonomy.assessMembership(input, target, { execution }).pipe(
+        Effect.provide(layer),
+      );
+
+      expect(Array.head(completed)).toEqual(Option.some("middle"));
+      expect(Array.map(result.targetTaxa, (taxon) => taxon.record.scientificName)).toEqual([
+        target,
+      ]);
+      expect(Array.map(result.calls, (call) => call.usage.inputTokens)).toEqual([17, 23, 11]);
+      expect(Array.map(result.calls, (call) => call.metadata)).toEqual([
+        {},
+        {},
+        { example: { cost: 7 } },
+      ]);
+      const lastCall = Array.getUnsafe(result.calls, 2);
+      expect(lastCall.maybeResponseId).toEqual(Option.none());
+      expect(lastCall.maybeModelId).toEqual(Option.none());
+
+      const links = Array.map(result.records, ({ record, evidence }) => {
+        assert(MembershipEvidence.guards.Model(evidence));
+        const call = Array.get(result.calls, evidence.callIndex).pipe(Option.getOrThrow);
+
+        return {
+          record,
+          question: evidence.questionId,
+          label: evidence.answer.label,
+          id: call.maybeResponseId,
+        };
+      });
+
+      expect(links).toEqual([
+        { record: repeated, question: "record0", label: "member", id: Option.some("first") },
+        { record: repeated, question: "record1", label: "mixed", id: Option.some("first") },
+        { record: middle, question: "record0", label: "member", id: Option.some("middle") },
+        { record: repeated, question: "record1", label: "notMember", id: Option.some("middle") },
+        { record: last, question: "record0", label: "notMember", id: Option.none() },
+      ]);
+    }),
+);
+
+it.effect("links accepted and rejected clarification answers to the original target nodes", () => {
+  const oak = TaxonSet.of({ scientificName: TaxonName.make("A"), id: "first" });
+  const excluded = TaxonSet.of({ scientificName: TaxonName.make("B"), id: "second" });
+  const expression = TaxonSet.difference(TaxonSet.union(oak, oak), excluded);
+
+  const answer = {
+    label: "multipleTarget1",
+    probabilities: {
+      member: 0.05,
+      notMember: 0,
+      mixed: 0,
+      undetermined: 0,
+      multipleTarget0: 0.15,
+      multipleTarget1: 0.8,
+    },
+  };
+
+  const layer = Layer.effect(
+    DecisionModel.DecisionModel,
+    DecisionModel.make({
+      decide: ({ state, decisions }) => {
+        const expected = TestJson.decodeSync(`{
+          "nodes": [
+            {"_tag":"Difference","left":1,"right":2},
+            {"_tag":"Union","operands":[3,3]},
+            {"_tag":"Taxon","record":{"scientificName":"B"}},
+            {"_tag":"Taxon","record":{"scientificName":"A"}}
+          ], "target":0
+        }`);
+
+        expect(state).toEqual(expected);
+        expect(firstClassificationQuestion(decisions).criteria).toMatchObject({
+          multipleTarget0:
+            "Target taxon node 3 identifies multiple entities and needs clarification.",
+          multipleTarget1:
+            "Target taxon node 2 identifies multiple entities and needs clarification.",
+        });
+
+        return Effect.succeed({
+          answers: { record0: ProviderAnswers.Classify(answer) },
+          usage: { inputTokens: undefined, outputTokens: undefined },
+        });
+      },
+    }),
+  );
+
+  return Effect.gen(function* () {
+    const result = yield* Taxonomy.assessMembership([records[0]], expression);
+    const { evidence, judgment } = Array.head(result.records).pipe(Option.getOrThrow);
+    expect(result.target).toBe(expression);
+    expect(result.targetTaxa).toHaveLength(2);
+    expect(Array.getUnsafe(result.targetTaxa, 0)).toBe(oak);
+    assert(TaxonMembershipJudgment.guards.MultipleTaxaInTarget(judgment));
+    expect(judgment.target).toBe(excluded);
+    expect(Array.getUnsafe(result.targetTaxa, 1)).toBe(judgment.target);
+    assert(MembershipEvidence.guards.Model(evidence));
+    expect(evidence.answer).toEqual(answer);
+
+    const policy = AcceptancePolicy.make({ minimumSupport: 0.9, minimumMargin: 0 });
+    const strict = yield* Taxonomy.assessMembership([records[0]], expression, { policy });
+    const rejected = Array.head(strict.records).pipe(Option.getOrThrow);
+    expect(rejected.judgment).toSatisfy(TaxonMembershipJudgment.guards.Undetermined);
+    assert(MembershipEvidence.guards.Model(rejected.evidence));
+    expect(rejected.evidence.answer).toEqual(answer);
+    expect(Array.getUnsafe(strict.targetTaxa, 1)).toBe(excluded);
+  }).pipe(Effect.provide(layer));
+});
+
+it.effect(
+  "assesses empty inputs and literal empty targets without inventing model evidence",
+  () => {
+    const layer = Layer.effect(
+      DecisionModel.DecisionModel,
+      DecisionModel.make({ decide: () => Effect.die("Unexpected transport") }),
+    );
+
+    return Effect.gen(function* () {
+      const empty = yield* Taxonomy.assessMembership([], target);
+      expect(empty).toEqual({ target, targetTaxa: [], records: [], calls: [] });
+
+      const expression = TaxonSet.empty();
+      const result = yield* Taxonomy.assessMembership([records[0], records[0]], expression);
+      expect(result.target).toBe(expression);
+      expect(result.targetTaxa).toEqual([]);
+      expect(result.calls).toEqual([]);
+      expect(result.records).toHaveLength(2);
+
+      for (const assessment of result.records) {
+        expect(assessment.record).toBe(records[0]);
+        expect(assessment.judgment).toSatisfy(TaxonMembershipJudgment.guards.NotMember);
+        expect(assessment.evidence).toEqual(MembershipEvidence.cases.EmptyTarget.make({}));
+      }
+    }).pipe(Effect.provide(layer));
+  },
+);
 
 it.effect.each([
   ["all", Taxonomy.allRecordsBelongTo, "No"],
@@ -724,11 +1010,13 @@ it.effect("reconstructs partitions in input order after batches finish in revers
     yield* Deferred.await(firstStarted);
     yield* Deferred.await(secondStarted);
     expect(calls).toBe(2);
+
     yield* Deferred.succeed(secondRelease, undefined);
     yield* Deferred.await(thirdStarted);
     yield* Deferred.succeed(thirdRelease, undefined);
     yield* Deferred.await(thirdCompleted);
     yield* Deferred.succeed(firstRelease, undefined);
+
     const partition = yield* Fiber.join(fiber);
     expect(maximum).toBe(2);
     expect(completed).toEqual([1, 2, 0]);
@@ -737,6 +1025,7 @@ it.effect("reconstructs partitions in input order after batches finish in revers
       "repeat",
       "last",
     ]);
+
     const firstMember = Array.head(partition.Member).pipe(Option.getOrThrow);
     const secondMember = Array.get(partition.Member, 1).pipe(Option.getOrThrow);
     const thirdMember = Array.get(partition.Member, 2).pipe(Option.getOrThrow);
@@ -754,6 +1043,13 @@ it.effect("reconstructs partitions in input order after batches finish in revers
   }),
 );
 
+const classificationQuestion = Schema.TaggedStruct("Classify", { instructions: Schema.String });
+
+const pairedQuestions = Schema.Struct({
+  record0: classificationQuestion,
+  record1: classificationQuestion,
+});
+
 it.effect.each(quantifiers)(
   "awaits a successful %s window then scans input order despite reversed completion",
   ([quantifier, operation]) =>
@@ -769,32 +1065,29 @@ it.effect.each(quantifiers)(
         DecisionModel.make({
           decide: Effect.fnUntraced(function* ({ decisions }) {
             calls++;
-            const question = firstClassificationQuestion(decisions);
 
-            const instructions = yield* Schema.decodeUnknownEffect(Schema.String)(
-              question.instructions,
-            ).pipe(Effect.orDie);
-
-            const index = instructions.endsWith('Record label: "first"') ? 0 : 1;
             expect(Record.keys(decisions)).toEqual(["record0", "record1"]);
 
-            for (const [local, name] of (index === 0
-              ? ["first", "second"]
-              : ["third", "fourth"]
-            ).entries()) {
-              const decision = Record.get(decisions, `record${local}`).pipe(Option.getOrThrow);
+            const { record0, record1 } = yield* Schema.decodeUnknownEffect(pairedQuestions)(
+              decisions,
+            ).pipe(Effect.orDie);
 
-              const instructions = yield* Schema.decodeUnknownEffect(Schema.String)(
-                decision.instructions,
-              ).pipe(Effect.orDie);
+            const firstBatch = record0.instructions.endsWith('Record label: "first"');
 
-              expect(instructions).toContain(`Record label: "${name}"`);
+            expect(record0.instructions).toContain(
+              firstBatch ? 'Record label: "first"' : 'Record label: "third"',
+            );
+            expect(record1.instructions).toContain(
+              firstBatch ? 'Record label: "second"' : 'Record label: "fourth"',
+            );
+
+            if (calls === 2) {
+              yield* Deferred.succeed(bothStarted, undefined);
             }
 
-            if (calls === 2) yield* Deferred.succeed(bothStarted, undefined);
             yield* Deferred.await(bothStarted);
 
-            if (index === 0) {
+            if (firstBatch) {
               yield* Deferred.await(releaseFirst);
 
               return response([quantifier === "all" ? "notMember" : "member", "undetermined"]);
@@ -820,8 +1113,10 @@ it.effect.each(quantifiers)(
       );
 
       yield* Deferred.await(secondCompleted);
+
       expect(settled).toBe(false);
       expect(calls).toBe(2);
+
       yield* Deferred.succeed(releaseFirst, undefined);
       const result: CollectionMembershipJudgment = yield* Fiber.join(fiber);
 
@@ -887,9 +1182,13 @@ it.effect("bounds grouping batches without multiplying the cap across sequential
           active++;
           maximum = Math.max(maximum, active);
           seen.push(node.record.scientificName);
+
           expect(Record.keys(decisions)).toEqual(["record0"]);
 
-          if (calls === 2) yield* Deferred.succeed(firstWindowStarted, undefined);
+          if (calls === 2) {
+            yield* Deferred.succeed(firstWindowStarted, undefined);
+          }
+
           yield* Deferred.await(release);
           active--;
 
@@ -907,10 +1206,13 @@ it.effect("bounds grouping batches without multiplying the cap across sequential
     ).pipe(Effect.provide(layer), Effect.forkChild);
 
     yield* Deferred.await(firstWindowStarted);
+
     expect(seen).toEqual(["genus", "genus"]);
     expect(active).toBe(2);
+
     yield* Deferred.succeed(release, undefined);
     const grouped = yield* Fiber.join(fiber);
+
     expect(maximum).toBe(2);
     expect(seen).toEqual([
       "genus",
@@ -922,8 +1224,10 @@ it.effect("bounds grouping batches without multiplying the cap across sequential
       "family",
       "family",
     ]);
+
     const genusGroup = Array.head(grouped.groups).pipe(Option.getOrThrow);
     const familyGroup = Array.get(grouped.groups, 1).pipe(Option.getOrThrow);
+
     expect(genusGroup.partition.Member).toEqual(records);
     expect(familyGroup.partition.Member).toEqual(records);
   }),
@@ -945,7 +1249,10 @@ it.effect("gives independent public operations independent concurrency bounds", 
           active++;
           maximum = Math.max(maximum, active);
 
-          if (calls === 2) yield* Deferred.succeed(bothStarted, undefined);
+          if (calls === 2) {
+            yield* Deferred.succeed(bothStarted, undefined);
+          }
+
           yield* Deferred.await(release);
           active--;
 
@@ -965,15 +1272,23 @@ it.effect("gives independent public operations independent concurrency bounds", 
     ).pipe(Effect.provide(layer), Effect.forkChild);
 
     yield* Deferred.await(bothStarted);
+
     expect(active).toBe(2);
+
     yield* Deferred.succeed(release, undefined);
     yield* Fiber.join(fiber);
+
     expect(maximum).toBe(2);
     expect(calls).toBe(4);
   }),
 );
 
 const operations = [
+  [
+    "assessment",
+    (execution: CollectionExecution) =>
+      Taxonomy.assessMembership(records, target, { execution }).pipe(Effect.asVoid),
+  ],
   [
     "partition",
     (execution: CollectionExecution) =>
@@ -1070,6 +1385,7 @@ for (const [kind, operation] of operations) {
         expect(error.reason).toBeInstanceOf(expectedReason);
 
         if (mode === "failure") expect(error).toBe(failure);
+
         expect(succeeded).toBe(false);
         expect(calls).toBe(2);
       }),
@@ -1117,7 +1433,9 @@ it.effect.each(operations)(
 
       yield* Deferred.await(started);
       yield* Fiber.interrupt(fiber);
+
       const exit = yield* Fiber.await(fiber);
+
       expect(Cause.hasInterruptsOnly(Exit.getCause(exit).pipe(Option.getOrThrow))).toBe(true);
       expect(succeeded).toBe(false);
       expect(calls).toBe(2);
@@ -1155,6 +1473,7 @@ it.effect.each(operations)(
       );
 
       const cause = Exit.getCause(exit).pipe(Option.getOrThrow);
+
       expect(
         Array.map(Array.filter(cause.reasons, Cause.isDieReason), (reason) => reason.defect),
       ).toEqual([defect]);
@@ -1188,21 +1507,13 @@ it.effect(
             "target": 0
           }`),
           );
+
           expect(Record.keys(decisions)).toEqual(["record0", "record1"]);
 
-          const firstDecision = Record.get(decisions, "record0").pipe(Option.getOrThrow);
-          const secondDecision = Record.get(decisions, "record1").pipe(Option.getOrThrow);
+          const { record0, record1 } = Schema.decodeUnknownSync(pairedQuestions)(decisions);
 
-          const firstInstructions = Schema.decodeUnknownSync(Schema.String)(
-            firstDecision.instructions,
-          );
-
-          const secondInstructions = Schema.decodeUnknownSync(Schema.String)(
-            secondDecision.instructions,
-          );
-
-          expect(firstInstructions).toContain('Record label: "voucher \\"one\\"\\nline"');
-          expect(secondInstructions).toContain('Scientific name: "second name"');
+          expect(record0.instructions).toContain('Record label: "voucher \\"one\\"\\nline"');
+          expect(record1.instructions).toContain('Scientific name: "second name"');
 
           return Effect.succeed({
             answers: {
@@ -1309,6 +1620,131 @@ for (const [quantifier, operation] of quantifiers) {
     ),
   );
 }
+
+const firstTaxon = TaxonSet.of(TaxonName.make("A"));
+
+const secondTaxon = TaxonSet.of(TaxonName.make("B"));
+
+const thirdTaxon = TaxonSet.of(TaxonName.make("C"));
+
+it.effect.each([
+  {
+    behavior: "finds the first supported clarification after zero scores",
+    label: "multipleTarget2",
+    clarifications: { multipleTarget0: 0, multipleTarget1: 0, multipleTarget2: 1 },
+    margin: 1,
+    maybeRecordTarget: Option.some(thirdTaxon),
+    maybeQuantifierTarget: Option.some(thirdTaxon),
+  },
+  {
+    behavior: "rejects a selected runner-up but lets the quantifier use the leader",
+    label: "multipleTarget0",
+    clarifications: { multipleTarget0: 0.25, multipleTarget1: 0.75, multipleTarget2: 0 },
+    margin: 0.5,
+    maybeRecordTarget: Option.none(),
+    maybeQuantifierTarget: Option.some(secondTaxon),
+  },
+  {
+    behavior: "rejects tied clarifications even at zero margin",
+    label: "multipleTarget0",
+    clarifications: { multipleTarget0: 0.5, multipleTarget1: 0.5, multipleTarget2: 0 },
+    margin: 0,
+    maybeRecordTarget: Option.none(),
+    maybeQuantifierTarget: Option.none(),
+  },
+  {
+    behavior: "keeps the previous leader as a competitor when a later score wins",
+    label: "multipleTarget1",
+    clarifications: { multipleTarget0: 0.375, multipleTarget1: 0.625, multipleTarget2: 0 },
+    margin: 0.5,
+    maybeRecordTarget: Option.none(),
+    maybeQuantifierTarget: Option.none(),
+  },
+  {
+    behavior: "retains the runner-up when a weaker clarification comes last",
+    label: "multipleTarget0",
+    clarifications: { multipleTarget0: 0.625, multipleTarget1: 0.25, multipleTarget2: 0.125 },
+    margin: 0.5,
+    maybeRecordTarget: Option.none(),
+    maybeQuantifierTarget: Option.none(),
+  },
+  {
+    behavior: "accepts the original taxon at the exact lead over the runner-up",
+    label: "multipleTarget0",
+    clarifications: { multipleTarget0: 0.625, multipleTarget1: 0.25, multipleTarget2: 0.125 },
+    margin: 0.375,
+    maybeRecordTarget: Option.some(firstTaxon),
+    maybeQuantifierTarget: Option.some(firstTaxon),
+  },
+  {
+    behavior: "weighs pooled outside and mixed support against clarification only for quantifiers",
+    label: "multipleTarget0",
+    clarifications: { multipleTarget0: 0.5625, multipleTarget1: 0, multipleTarget2: 0 },
+    notMember: 0.25,
+    mixed: 0.1875,
+    margin: 0.25,
+    maybeRecordTarget: Option.some(firstTaxon),
+    maybeQuantifierTarget: Option.none(),
+  },
+])(
+  "$behavior",
+  ({
+    label,
+    clarifications,
+    notMember = 0,
+    mixed = 0,
+    margin,
+    maybeRecordTarget,
+    maybeQuantifierTarget,
+  }) => {
+    const expression = TaxonSet.unionAll([firstTaxon, secondTaxon, thirdTaxon]);
+    const record = RecordLabel.make("sample");
+    const policy = AcceptancePolicy.make({ minimumSupport: 0, minimumMargin: margin });
+
+    const answer = ProviderAnswers.Classify({
+      label,
+      probabilities: { member: 0, notMember, mixed, undetermined: 0, ...clarifications },
+    });
+
+    const layer = Layer.effect(
+      DecisionModel.DecisionModel,
+      DecisionModel.make({
+        decide: () =>
+          Effect.succeed({
+            answers: { record0: answer },
+            usage: { inputTokens: 1, outputTokens: 1 },
+          }),
+      }),
+    );
+
+    return Effect.gen(function* () {
+      const assessed = yield* Taxonomy.assessMembership([record], expression, { policy });
+      const row = Array.head(assessed.records).pipe(Option.getOrThrow);
+
+      assert(MembershipEvidence.guards.Model(row.evidence));
+      expect(row.evidence.answer.label).toBe(label);
+      expect(row.evidence.answer.probabilities).toEqual(answer.probabilities);
+
+      if (Option.isSome(maybeRecordTarget)) {
+        assert(TaxonMembershipJudgment.guards.MultipleTaxaInTarget(row.judgment));
+        expect(row.judgment.target).toBe(maybeRecordTarget.value);
+      } else {
+        expect(row.judgment).toSatisfy(TaxonMembershipJudgment.guards.Undetermined);
+      }
+
+      const any = yield* Taxonomy.anyRecordBelongsTo([record], expression, { policy });
+
+      if (Option.isSome(maybeQuantifierTarget)) {
+        assert(CollectionMembershipJudgment.guards.MultipleTaxaInTarget(any));
+        expect(any.target).toBe(maybeQuantifierTarget.value);
+      } else {
+        expect(any).toEqual(
+          CollectionMembershipJudgment.cases.Undetermined.make({ quantifier: "any" }),
+        );
+      }
+    }).pipe(Effect.provide(layer));
+  },
+);
 
 it.effect("keeps a quantified membership and later clarification tie unresolved", () => {
   const layer = Layer.effect(
@@ -1499,6 +1935,7 @@ it.effect(
 
       const firstGroup = Array.head(grouped.groups).pipe(Option.getOrThrow);
       const secondGroup = Array.get(grouped.groups, 1).pipe(Option.getOrThrow);
+
       expect(firstGroup.partition.Member).toEqual(records.slice(0, 3));
       expect(secondGroup.partition.MixedMembership).toEqual([records[0]]);
       expect(secondGroup.partition.Undetermined).toEqual([records[1]]);
@@ -1545,10 +1982,13 @@ it.effect("threads grouping policy without sharing or caching repeated execution
 
     const first = yield* program;
     const second = yield* program;
+
     const firstGroup = Array.head(first.groups).pipe(Option.getOrThrow);
     const secondGroup = Array.head(second.groups).pipe(Option.getOrThrow);
+
     expect(firstGroup.partition.Undetermined).toEqual([records[0]]);
     expect(secondGroup.partition.Undetermined).toEqual([records[0]]);
+
     expect(second).not.toBe(first);
     expect(second.groups).not.toBe(first.groups);
     expect(secondGroup.partition).not.toBe(firstGroup.partition);
@@ -1607,6 +2047,10 @@ it.effect("interrupts sibling batches on a window failure and launches no later 
 
 const defaultOperations = [
   [
+    "assessment",
+    (input: readonly RecordLabel[]) => Taxonomy.assessMembership(input, target).pipe(Effect.asVoid),
+  ],
+  [
     "partition",
     (input: readonly RecordLabel[]) =>
       Taxonomy.partitionRecordsByMembership(input, target).pipe(Effect.asVoid),
@@ -1650,6 +2094,7 @@ it.effect.each(defaultOperations)(
             active++;
             maximum = Math.max(maximum, active);
             sizes.push(Record.size(decisions));
+
             yield* Deferred.succeed(started, undefined);
             yield* Deferred.await(release);
             active--;
@@ -1670,10 +2115,13 @@ it.effect.each(defaultOperations)(
       );
 
       yield* Deferred.await(started);
+
       expect(sizes).toEqual([16]);
       expect(active).toBe(1);
+
       yield* Deferred.succeed(release, undefined);
       yield* Fiber.join(fiber);
+
       expect(sizes).toEqual([16, 16, 1]);
       expect(maximum).toBe(1);
     }),
@@ -1688,6 +2136,7 @@ it.effect("does not turn nonliteral empty expressions into collection shortcuts"
     DecisionModel.make({
       decide: ({ state }) => {
         calls++;
+
         // A difference of empty nodes must remain a nonliteral graph on the wire.
         expect(state).toEqual(
           TestJson.decodeSync(
@@ -1709,13 +2158,19 @@ it.effect("does not turn nonliteral empty expressions into collection shortcuts"
   );
 
   return Effect.gen(function* () {
+    const result = yield* Taxonomy.assessMembership([records[0]], expression);
+    const assessment = Array.head(result.records).pipe(Option.getOrThrow);
+    expect(assessment.evidence).toSatisfy(MembershipEvidence.guards.Model);
+    expect(assessment.judgment).toSatisfy(TaxonMembershipJudgment.guards.Undetermined);
+
     const partition = yield* Taxonomy.partitionRecordsByMembership([records[0]], expression);
     expect(partition.Undetermined).toEqual([records[0]]);
+
     const membership = yield* Taxonomy.anyRecordBelongsTo([records[0]], expression);
     expect(membership).toEqual(
       CollectionMembershipJudgment.cases.Undetermined.make({ quantifier: "any" }),
     );
-    expect(calls).toBe(2);
+    expect(calls).toBe(3);
   }).pipe(Effect.provide(layer));
 });
 
@@ -1731,6 +2186,8 @@ it.effect("rejects invalid original records/targets before transporting their ba
     }).make({ left: TaxonSet.empty() });
 
     const invalidRecords = [
+      // @ts-expect-error Untyped caller supplies a record without facts.
+      Taxonomy.assessMembership([{}], target).pipe(Effect.asVoid),
       // @ts-expect-error Untyped caller supplies a record without facts.
       Taxonomy.partitionRecordsByMembership([{}], target).pipe(Effect.asVoid),
       // @ts-expect-error Untyped caller supplies a blank target name.
@@ -2097,6 +2554,7 @@ it.effect.each(["failure", "interrupt"] as const)(
               }
 
               expect(instructions).toContain('Scientific name: "A second"');
+
               yield* Deferred.succeed(aReachedFault, undefined);
               yield* Deferred.await(releaseFault);
 
@@ -2148,10 +2606,12 @@ it.effect.each(["failure", "interrupt"] as const)(
 
       const fiberA = yield* operationA.pipe(Effect.provide(aLayer), Effect.forkChild);
       yield* Deferred.await(aReachedFault);
+
       expect(aFinalized).toBe(1);
 
       if (mode === "failure") yield* Deferred.succeed(releaseFault, undefined);
       else yield* Fiber.interrupt(fiberA);
+
       const exitA = yield* Fiber.await(fiberA);
       const causeA = Exit.getCause(exitA).pipe(Option.getOrThrow);
 
@@ -2159,11 +2619,14 @@ it.effect.each(["failure", "interrupt"] as const)(
         expect(causeA.reasons).toHaveLength(1);
         expect(Cause.findErrorOption(causeA).pipe(Option.getOrThrow)).toBe(failure);
       } else expect(Cause.hasInterruptsOnly(causeA)).toBe(true);
+
       expect(aFinalized).toBe(2);
       expect(bFinalized).toBe(0);
       expect(bSucceeded).toBe(false);
+
       yield* Deferred.succeed(releaseB, undefined);
       const partitionB = yield* Fiber.join(fiberB);
+
       expect(partitionB).toEqual({
         Member: [],
         NotMember: [],
@@ -2171,6 +2634,7 @@ it.effect.each(["failure", "interrupt"] as const)(
         Undetermined: [],
         MultipleTaxaInTarget: [],
       });
+
       const mixedB = Array.head(partitionB.MixedMembership).pipe(Option.getOrThrow);
       expect(mixedB).toBe(bRecord);
       expect(bFinalized).toBe(1);
@@ -2183,6 +2647,7 @@ it.effect.each(["failure", "interrupt"] as const)(
       );
 
       const fresh = yield* operationA.pipe(Effect.provide(freshLayer));
+
       expect(fresh).toEqual({
         Member: [],
         NotMember: [],
@@ -2193,8 +2658,10 @@ it.effect.each(["failure", "interrupt"] as const)(
           { record: aSecond, target: TaxonSet.of(target) },
         ],
       });
+
       const firstDiagnosis = Array.head(fresh.MultipleTaxaInTarget).pipe(Option.getOrThrow);
       const secondDiagnosis = Array.get(fresh.MultipleTaxaInTarget, 1).pipe(Option.getOrThrow);
+
       expect(firstDiagnosis.record).toBe(aFirst);
       expect(secondDiagnosis.record).toBe(aSecond);
       expect(aFinalized).toBe(2);
@@ -2239,7 +2706,9 @@ it.effect.each(["failure", "interrupt"] as const)(
               seen.push(node.record.scientificName);
 
               if (node.record.scientificName === "before") return response(["member"]);
+
               expect(node.record.scientificName).toBe("middle");
+
               const question = firstClassificationQuestion(decisions);
 
               const instructions = yield* Schema.decodeUnknownEffect(Schema.String)(
@@ -2255,6 +2724,7 @@ it.effect.each(["failure", "interrupt"] as const)(
               }
 
               expect(instructions).toContain('Scientific name: "second record"');
+
               yield* Deferred.succeed(middleBlocked, undefined);
 
               return yield* Effect.never;
@@ -2289,6 +2759,7 @@ it.effect.each(["failure", "interrupt"] as const)(
       yield* Deferred.await(middleBlocked);
 
       if (mode === "interrupt") yield* Fiber.interrupt(fiber);
+
       const exit = yield* Fiber.await(fiber);
       const cause = Exit.getCause(exit).pipe(Option.getOrThrow);
 
@@ -2296,13 +2767,16 @@ it.effect.each(["failure", "interrupt"] as const)(
         expect(cause.reasons).toHaveLength(1);
         expect(Cause.findErrorOption(cause).pipe(Option.getOrThrow)).toBe(failure);
       } else expect(Cause.hasInterruptsOnly(cause)).toBe(true);
+
       expect(succeeded).toBe(false);
       expect(seen).toEqual(["before", "before", "middle", "middle"]);
       expect(attempts).toBe(4);
       expect(finalized).toBe(4);
+
       const freshName = TaxonName.make('after "fresh"');
       // Caller-owned mutation must be observed by fresh preparation on rerun.
       targetRecord.scientificName = freshName;
+
       const freshSeen: string[] = [];
 
       const freshLayer = Layer.effect(
@@ -2314,11 +2788,12 @@ it.effect.each(["failure", "interrupt"] as const)(
             } = yield* Schema.decodeUnknownEffect(namedTargetState)(state);
 
             freshSeen.push(node.record.scientificName);
-            const decision = Record.get(decisions, "record0").pipe(Option.getOrThrow);
+
+            const question = firstClassificationQuestion(decisions);
 
             const { criteria } = yield* Schema.decodeUnknownEffect(
               Schema.Struct({ criteria: Schema.Struct({ multipleTarget0: Schema.String }) }),
-            )(decision);
+            )(question);
 
             expect(criteria.multipleTarget0).toContain("Target taxon node 0 ");
 
@@ -2328,18 +2803,22 @@ it.effect.each(["failure", "interrupt"] as const)(
       );
 
       const fresh = yield* operation.pipe(Effect.provide(freshLayer));
+
       expect(freshSeen).toEqual([freshName, freshName, "middle", "middle", freshName, freshName]);
       expect(Array.map(fresh.groups, (group) => group.target)).toEqual([
         expression,
         middle,
         expression,
       ]);
+
       const firstGroup = Array.head(fresh.groups).pipe(Option.getOrThrow);
       const middleGroup = Array.get(fresh.groups, 1).pipe(Option.getOrThrow);
       const repeatedGroup = Array.get(fresh.groups, 2).pipe(Option.getOrThrow);
+
       expect(firstGroup.target).toBe(expression);
       expect(middleGroup.target).toBe(middle);
       expect(repeatedGroup.target).toBe(expression);
+
       expect(Array.map(fresh.groups, (group) => group.partition)).toEqual([
         {
           Member: [],
@@ -2387,6 +2866,7 @@ it.effect.each(["failure", "interrupt"] as const)(
       }
 
       expect(firstGroup.partition).not.toBe(repeatedGroup.partition);
+
       expect(seen).toEqual(["before", "before", "middle", "middle"]);
       expect(attempts).toBe(4);
       expect(finalized).toBe(4);
